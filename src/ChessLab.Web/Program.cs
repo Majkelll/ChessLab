@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using ChessLab.Data;
+using ChessLab.Web.Accounts;
+using ChessLab.Web.Client.Accounts;
 using ChessLab.Web.Client.Pages;
 using ChessLab.Web.Components;
 using ChessLab.Web.HealthChecks;
@@ -7,9 +9,10 @@ using ChessLab.Web.Hubs;
 using ChessLab.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Google;
-using Microsoft.AspNetCore.Authentication.OAuth.Claims;
+using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
@@ -36,6 +39,7 @@ public partial class Program
 
         builder.Services.AddRazorComponents()
             .AddInteractiveWebAssemblyComponents()
+            .RegisterPersistentService<SignInProviders>(RenderMode.InteractiveWebAssembly)
             .AddAuthenticationStateSerialization(options => options.SerializeAllClaims = true);
 
         builder.Services.AddCascadingAuthenticationState();
@@ -81,44 +85,51 @@ public partial class Program
         builder.Services.AddScoped<ChessLab.Web.Client.Services.GameClient>();
         builder.Services.AddScoped<ChessLab.Web.Client.Services.CurrentGameContext>();
 
-        var googleClientId = RequiredSetting(builder.Configuration, "Authentication:Google:ClientId");
-        var googleClientSecret = RequiredSetting(builder.Configuration, "Authentication:Google:ClientSecret");
+        var signInSettings = SignInSettings.From(builder.Configuration);
+        builder.Services.AddSingleton(signInSettings);
+        builder.Services.AddScoped<AccountFlow>();
+        builder.Services.AddScoped(_ => new SignInProviders { Enabled = [.. signInSettings.EnabledProviders] });
 
         builder.Services.AddAuthorization();
-        builder.Services.AddAuthentication(options =>
+        var authentication = builder.Services.AddAuthentication(options =>
             {
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                options.DefaultChallengeScheme = GoogleDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             })
             .AddCookie(options =>
             {
+                options.LoginPath = "/Account/Login";
                 options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
             })
-            .AddGoogle(options =>
+            .AddGoogle(SignInProviders.Google, options =>
             {
-                options.ClientId = googleClientId;
-                options.ClientSecret = googleClientSecret;
+                options.ClientId = signInSettings.GoogleClientId;
+                options.ClientSecret = signInSettings.GoogleClientSecret;
                 options.CallbackPath = "/signin-google";
-                options.ClaimActions.MapJsonKey("urn:google:picture", "picture");
-
-                options.CorrelationCookie.SameSite = SameSiteMode.Lax;
-                options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-
-                options.Events.OnCreatingTicket = async context =>
-                {
-                    var principal = context.Principal!;
-                    var subjectId = principal.FindFirstValue(ClaimTypes.NameIdentifier)!;
-                    var email = principal.FindFirstValue(ClaimTypes.Email) ?? "";
-                    var name = principal.FindFirstValue(ClaimTypes.Name) ?? email;
-                    var avatarUrl = principal.FindFirstValue("urn:google:picture");
-
-                    var userService = context.HttpContext.RequestServices.GetRequiredService<UserService>();
-                    var user = await userService.UpsertFromGoogleLoginAsync(subjectId, email, name, avatarUrl);
-
-                    ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim("buid", user.Id.ToString()));
-                };
+                options.ClaimActions.MapJsonKey(ExternalLogins.GooglePicture, "picture");
+                ConfigureExternal(options, SignInProviders.Google);
+            })
+            .AddLichess(SignInProviders.Lichess, options =>
+            {
+                options.ClientId = signInSettings.LichessClientId;
+                options.ClientSecret = LichessUnusedSecret;
+                options.AuthorizationEndpoint = "https://lichess.org/oauth";
+                options.CallbackPath = "/signin-lichess";
+                options.Backchannel = LichessBackchannel();
+                ConfigureExternal(options, SignInProviders.Lichess);
             });
+
+        if (signInSettings.TwitchEnabled)
+        {
+            authentication.AddTwitch(SignInProviders.Twitch, options =>
+            {
+                options.ClientId = signInSettings.TwitchClientId!;
+                options.ClientSecret = signInSettings.TwitchClientSecret!;
+                options.CallbackPath = "/signin-twitch";
+                ConfigureExternal(options, SignInProviders.Twitch);
+            });
+        }
 
         var app = builder.Build();
 
@@ -149,6 +160,12 @@ public partial class Program
             app.UseHsts();
         }
         app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+        app.Use(async (context, next) =>
+        {
+            if (!HttpMethods.IsGet(context.Request.Method) && context.Features.Get<IStatusCodePagesFeature>() is { } statusCodePages)
+                statusCodePages.Enabled = false;
+            await next();
+        });
         app.UseHttpsRedirection();
 
         app.UseAuthentication();
@@ -164,10 +181,24 @@ public partial class Program
 
         app.MapHub<GameHub>("/hubs/game");
 
-        app.MapGet("/Account/Login", (string? returnUrl) =>
-            Results.Challenge(
-                new Microsoft.AspNetCore.Authentication.AuthenticationProperties { RedirectUri = LocalUrlOrHome(returnUrl) },
-                [GoogleDefaults.AuthenticationScheme]));
+        app.MapGet("/Account/Login/{provider}", (string provider, string? returnUrl, SignInSettings settings) =>
+            settings.FindEnabled(provider) is { } scheme
+                ? Results.Challenge(new AuthenticationProperties { RedirectUri = LocalUrlOrHome(returnUrl) }, [scheme])
+                : Results.NotFound());
+
+        app.MapGet("/Account/Link/{provider}", (string provider, ClaimsPrincipal user, SignInSettings settings) =>
+            settings.FindEnabled(provider) is { } scheme
+                ? Results.Challenge(LinkProperties(user), [scheme])
+                : Results.NotFound())
+            .RequireAuthorization();
+
+        app.MapPost("/Account/Unlink/{provider}", async (string provider, HttpContext http, AccountFlow flow, SignInSettings settings) =>
+        {
+            if (settings.FindEnabled(provider) is not { } key || AccountPrincipal.UserIdOf(http.User) is not { } userId)
+                return Results.LocalRedirect(AccountFlow.AccountPage);
+            return Results.LocalRedirect(await flow.UnlinkAsync(http, userId, key));
+        })
+            .RequireAuthorization();
 
         app.MapPost("/Account/Logout", async (HttpContext http, string? returnUrl) =>
         {
@@ -177,34 +208,74 @@ public partial class Program
 
         if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("E2E_TEST_AUTH"))
         {
-            app.MapGet("/TestAuth/Login", async (HttpContext http, string userId, string name) =>
-            {
-                var claims = new[]
-                {
-                    new Claim(ClaimTypes.NameIdentifier, $"test-{userId}"),
-                    new Claim(ClaimTypes.Name, name),
-                    new Claim("buid", userId),
-                };
-                var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-                await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
-                return Results.Redirect("/");
-            });
+            MapTestAuth(app);
         }
 
         return app;
     }
 
-    private static string RequiredSetting(IConfiguration configuration, string key)
+    private const string LichessUnusedSecret = "lichess-public-client";
+
+    private static void ConfigureExternal(OAuthOptions options, string provider)
     {
-        var value = configuration[key];
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new InvalidOperationException($"Missing configuration: {key}")
-            : value;
+        options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+        options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Events.OnCreatingTicket = async context =>
+        {
+            var login = ExternalLogins.From(provider, context.Principal!);
+            var flow = context.HttpContext.RequestServices.GetRequiredService<AccountFlow>();
+            context.Principal = await flow.CompleteExternalAsync(context.HttpContext, context.Properties, login);
+        };
     }
 
-    private static string LocalUrlOrHome(string? returnUrl) =>
-        returnUrl is ['/', ..] && !returnUrl.StartsWith("//", StringComparison.Ordinal) &&
-        !returnUrl.StartsWith("/\\", StringComparison.Ordinal)
-            ? returnUrl
-            : "/";
+    private static HttpClient LichessBackchannel()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ChessLab (+https://chess.games.witko.net)");
+        return client;
+    }
+
+    private static AuthenticationProperties LinkProperties(ClaimsPrincipal user)
+    {
+        var properties = new AuthenticationProperties { RedirectUri = AccountFlow.AccountPage };
+        properties.Items[AccountFlow.LinkUserItem] = AccountPrincipal.UserIdOf(user)?.ToString();
+        return properties;
+    }
+
+    private static void MapTestAuth(WebApplication app)
+    {
+        app.MapGet("/TestAuth/Login", async (HttpContext http, AccountFlow flow, string name, string? userId, string? provider, string? key) =>
+        {
+            var principal = provider is not null && key is not null
+                ? await flow.SignInAsync(TestLogin(provider, key, name))
+                : LegacyTestPrincipal(userId ?? "", name);
+            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+            return Results.Redirect("/");
+        });
+
+        app.MapGet("/TestAuth/Link", async (HttpContext http, AccountFlow flow, string provider, string key, string name) =>
+        {
+            if (AccountPrincipal.UserIdOf(http.User) is not { } userId)
+                return Results.Unauthorized();
+            var outcome = await flow.LinkAsync(userId, TestLogin(provider, key, name));
+            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, outcome.Principal);
+            return Results.Redirect(outcome.RedirectUri);
+        });
+    }
+
+    private static ExternalLogin TestLogin(string provider, string key, string name) =>
+        new(provider, key, name, null, name, null);
+
+    private static ClaimsPrincipal LegacyTestPrincipal(string userId, string name)
+    {
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, $"test-{userId}"),
+            new Claim(ClaimTypes.Name, name),
+            new Claim(AccountClaims.UserId, userId),
+        };
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+    }
+
+    private static string LocalUrlOrHome(string? returnUrl) => ReturnUrls.LocalOrHome(returnUrl);
 }

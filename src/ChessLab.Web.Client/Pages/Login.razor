@@ -1,0 +1,47 @@
+@page "/Account/Login"
+@using ChessLab.Web.Client.Accounts
+@using ChessLab.Web.Client.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@inject SignInProviders Providers
+@inject NavigationManager Nav
+@inject CurrentGameContext GameContext
+
+<PageTitle>Sign in</PageTitle>
+
+<h1 data-testid="login-heading" class="text-3xl font-semibold leading-tight sm:text-4xl">Sign in</h1>
+<p class="mt-2 text-base text-espresso-soft">Pick the account you want to play with.</p>
+
+<div class="mt-6 flex flex-col gap-3 sm:w-80">
+    @foreach (var provider in Providers.Offered)
+    {
+        <a data-testid="login-@provider.Key" href="@LoginUrl(provider)" target="_top"
+           class="border border-amber-700/40 bg-amber-700/5 px-4 py-2 font-mono text-sm transition duration-300 hover:bg-amber-700/20">
+            Sign in with @provider.DisplayName
+        </a>
+    }
+</div>
+
+<p class="mt-6 text-xs text-espresso-soft">
+    By signing in you agree to the <a class="text-amber-700 underline hover:text-amber-600" href="terms">terms</a>
+    and the <a class="text-amber-700 underline hover:text-amber-600" href="privacy">privacy policy</a>.
+</p>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrl { get; set; }
+
+    private string LocalReturnUrl => ReturnUrls.LocalOrHome(ReturnUrl);
+
+    protected override async Task OnInitializedAsync()
+    {
+        GameContext.Set(null);
+        if (AuthenticationState is not null && (await AuthenticationState).User.Identity?.IsAuthenticated == true)
+            Nav.NavigateTo(LocalReturnUrl, replace: true);
+    }
+
+    private string LoginUrl(SignInProvider provider) =>
+        $"Account/Login/{provider.Key}?returnUrl={Uri.EscapeDataString(LocalReturnUrl)}";
+}

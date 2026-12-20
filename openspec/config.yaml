@@ -11,7 +11,10 @@ context: |
     on the server), SignalR hub at /hubs/game using the MessagePack protocol.
   - EF Core 10 with two providers: PostgreSQL (Npgsql) and SQLite. A connection string starting
     with "Data Source=" selects SQLite, anything else selects PostgreSQL.
-  - Google OAuth plus cookie authentication. Data protection keys are stored in the database.
+  - Google, Lichess (AspNet.Security.OAuth.Lichess, public client with PKCE) and Twitch
+    (AspNet.Security.OAuth.Twitch) OAuth plus cookie authentication. Every external login
+    (provider, key) belongs to one user in UserLogins; users link more logins on /account and are
+    never joined by email. Data protection keys are stored in the database.
   - Gera.Chess 1.2.0 supplies standard chess rules; Stockfish (external UCI process, run only by the
     bot service) drives some bots.
   - Tailwind CSS 4 built through npm on every build of ChessLab.Web (Node 22 in the Docker image;
@@ -20,8 +23,9 @@ context: |
   - Three Docker multi-stage images (web, bot service with Stockfish, and arena with Stockfish),
     docker-compose with postgres:18-alpine and the bot service, GitHub Actions on self-hosted
     runners. A push to main publishes the images to GHCR, deploys the bot service to the home
-    server over SSH, waits for its /health to report the new version, then deploys the web image
-    to Render.
+    server over SSH, waits for its /health to report the new version, then deploys the web image.
+    Production runs at https://chess.games.witko.net/ (OAuth callbacks are /signin-google,
+    /signin-lichess and /signin-twitch on that host).
 
   Architecture
   - src/ChessLab.Core: rules for every mode, rooms, seats, clocks, wire contracts (DTOs).
@@ -131,10 +135,12 @@ context: |
 
   Known gaps (no automated check)
   - PostgreSQL migrations and the Degraded and Unhealthy health reports (every test runs on SQLite).
-  - The real Google sign-in and the user record upsert.
+  - The real Google, Lichess and Twitch round trips (tests sign in through /TestAuth/Login and
+    /TestAuth/Link, which run the same user and link code).
+  - The data-copy step of the MoveLoginsToUserLogins migration (checked by hand on PostgreSQL 18).
   - HSTS and HTTPS redirection, which only apply outside Development.
   - Stockfish-backed bots unless a stockfish binary is on PATH; the end-to-end suite is not run in CI.
-  - The deployed bot service path: Render to home server, TLS certificate pinning against the real
+  - The deployed bot service path: production web app to home server, TLS certificate pinning against the real
     certificate, and the SSH deploy step (checked by hand per deploy/bot-service/README.md).
   - How Arcane Chess Extra Turn behaves after a move that gives check.
   - The engine-strength gate itself: it needs the chesslab-sprt runner (see
@@ -157,7 +163,10 @@ context: |
   - Optional: Bots:ServiceUrl (no default; Development uses http://localhost:5090; without it bots
     are unavailable), Bots:ServiceKey, Bots:ServiceCertificateThumbprint (SHA-256 fingerprint the
     bot service's TLS certificate must match), Game:InitialClockSeconds (default 600),
-    Game:ClockIncrementSeconds (default 0), E2E_TEST_AUTH (enables /TestAuth/Login, Development only).
+    Game:ClockIncrementSeconds (default 0), E2E_TEST_AUTH (enables /TestAuth/Login and /TestAuth/Link,
+    Development only), Authentication:Lichess:ClientId (default chess.games.witko.net),
+    Authentication:Twitch:ClientId (set in appsettings.json) and Authentication:Twitch:ClientSecret
+    (Twitch sign-in is offered only when both are set).
   - Bot service: BotService:ApiKey (required, at least 32 characters; refuses to start otherwise),
     BotService:Workers (default processor count), BotService:StockfishPath (default "stockfish").
 

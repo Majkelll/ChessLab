@@ -22,6 +22,8 @@ public class HubApp : IAsyncLifetime
 
     protected virtual bool HasBotService => true;
 
+    protected virtual IReadOnlyDictionary<string, string?> ExtraSettings => new Dictionary<string, string?>();
+
     public FakeBotService Bots { get; private set; } = null!;
 
     public ShiftableTimeProvider Time { get; } = new();
@@ -52,6 +54,7 @@ public class HubApp : IAsyncLifetime
                 ["Bots:ServiceUrl"] = HasBotService ? Bots.BaseUrl : "",
                 ["Bots:ServiceKey"] = FakeBotService.Key,
             });
+            builder.Configuration.AddInMemoryCollection(ExtraSettings);
             builder.Services.AddSingleton<TimeProvider>(Time);
         });
 
