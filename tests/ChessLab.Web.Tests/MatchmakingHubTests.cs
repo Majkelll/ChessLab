@@ -32,7 +32,7 @@ public class MatchmakingHubTests(HubApp app)
         Assert.True(room.IsMatchmade);
         Assert.Equal(180, room.InitialClockSeconds);
         Assert.Equal(2, room.ClockIncrementSeconds);
-        Assert.Equal([ala.UserId, bob.UserId], room.Seats.Select(s => s.UserId!.Value).Order());
+        Assert.Equal(new[] { ala.UserId, bob.UserId }.Order(), room.Seats.Select(s => s.UserId!.Value).Order());
         Assert.False((await ala.Connection.InvokeAsync<MatchmakingStatusDto>("GetMatchmakingStatus")).Searching);
     }
 
