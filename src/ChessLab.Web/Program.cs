@@ -56,6 +56,7 @@ public partial class Program
         });
         builder.Services.AddScoped<UserService>();
         builder.Services.AddScoped<GameHistoryService>();
+        builder.Services.AddScoped<RatingService>();
 
         builder.Services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>("database")
@@ -73,6 +74,9 @@ public partial class Program
         builder.Services.AddSingleton<RoomConnections>();
         builder.Services.AddSingleton<GameBroadcaster>();
         builder.Services.AddSingleton<GameArchive>();
+        builder.Services.AddSingleton<RatingBoard>();
+        builder.Services.AddSingleton<Matchmaker>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<Matchmaker>());
         builder.Services.TryAddSingleton(TimeProvider.System);
         var botServiceSettings = BotServiceSettings.From(builder.Configuration);
         builder.Services.AddSingleton(botServiceSettings);

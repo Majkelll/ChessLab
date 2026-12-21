@@ -1,0 +1,15 @@
+@using ChessLab.Web.Client.Services
+@using ChessLab.Core.Contracts
+
+@if (Seat.Rating is { } rating)
+{
+    <span data-testid="seat-rating" class="ml-1 font-mono text-xs text-espresso-soft">(@rating@(Seat.RatingProvisional ? "?" : ""))</span>
+}
+@if (Seat.RatingDelta is { } delta)
+{
+    <span data-testid="seat-rating-delta" class="ml-1 font-mono text-xs @(delta >= 0 ? "text-moss" : "text-rust")">@RatingText.Signed(delta)</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public SeatSnapshot Seat { get; set; } = null!;
+}

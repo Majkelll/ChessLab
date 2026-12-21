@@ -1,0 +1,167 @@
+@page "/play"
+@attribute [Authorize]
+@using ChessLab.Core.Contracts
+@using ChessLab.Core.Ratings
+@using ChessLab.Core.Rooms
+@using ChessLab.Web.Client.Services
+@inject GameClient Game
+@inject NavigationManager Nav
+@inject CurrentGameContext GameContext
+@implements IDisposable
+
+<PageTitle>Play online</PageTitle>
+
+<h1 class="text-3xl font-semibold leading-tight sm:text-4xl">Play online</h1>
+<p class="mt-2 text-sm text-espresso-soft">
+    Pick a game and a clock. We pair you with someone near your rating, and the range widens the longer you wait.
+    Matched games are always rated.
+</p>
+
+@if (error is not null)
+{
+    <p data-testid="play-error" class="mt-4 text-sm text-rust">@error</p>
+}
+
+@if (status is { Searching: true } searching)
+{
+    <div data-testid="matchmaking-searching" class="mt-8 flex flex-col gap-3 border border-amber-700/40 bg-amber-700/5 p-4 font-mono text-sm sm:w-fit">
+        <span>
+            Looking for a @GameKindText.Of(searching.Kind!.Value) opponent at @searching.TimeControl<span class="blink-cursor" aria-hidden="true">_</span>
+        </span>
+        <span class="text-espresso-soft">
+            your rating <span data-testid="matchmaking-rating">@searching.Rating</span>
+            · range ±@searching.RatingRange
+            · waited <span data-testid="matchmaking-waited">@searching.WaitedSeconds</span>s
+            · @searching.PlayersInQueue in queue
+        </span>
+        <button data-testid="matchmaking-cancel-btn" @onclick="CancelAsync"
+                class="w-fit border border-rust/40 bg-rust/5 px-4 py-1.5 text-rust transition duration-300 hover:bg-rust/20 hover:cursor-pointer">
+            Cancel
+        </button>
+    </div>
+}
+else
+{
+    <h2 class="mt-8 text-sm font-normal text-amber-700">GAME</h2>
+    <div class="h-1 w-full border-b border-espresso/16"></div>
+    <div class="mt-3 flex flex-wrap gap-2">
+        @foreach (var kind in Enum.GetValues<GameKind>())
+        {
+            <button data-testid="@($"play-kind-{kind}")" @onclick="() => selectedKind = kind"
+                    class="border px-3 py-1.5 font-mono text-sm transition duration-300 hover:cursor-pointer @(kind == selectedKind ? "border-amber-700 bg-amber-700/15" : "border-espresso/16 bg-white/40 hover:border-amber-600/60")">
+                @GameKindText.Of(kind)
+                <span class="text-xs text-espresso-soft">@RatingLabel(kind)</span>
+            </button>
+        }
+    </div>
+
+    <h2 class="mt-6 text-sm font-normal text-amber-700">CLOCK</h2>
+    <div class="h-1 w-full border-b border-espresso/16"></div>
+    <div class="mt-3 grid grid-cols-3 gap-2 sm:w-fit">
+        @foreach (var timeControl in TimeControl.Presets)
+        {
+            <button data-testid="@($"play-clock-{timeControl.InitialSeconds}-{timeControl.IncrementSeconds}")" @onclick="() => selectedClock = timeControl"
+                    class="border px-4 py-2 font-mono text-sm transition duration-300 hover:cursor-pointer @(timeControl == selectedClock ? "border-moss bg-moss/15" : "border-espresso/16 bg-white/40 hover:border-moss/60")">
+                @timeControl
+            </button>
+        }
+    </div>
+
+    @if (selectedKind == GameKind.HandAndBrain)
+    {
+        <p class="mt-4 text-xs text-espresso-soft">Hand and Brain needs four players: you are teamed up by rating with someone from the queue.</p>
+    }
+
+    <button data-testid="matchmaking-join-btn" @onclick="SearchAsync" disabled="@busy"
+            class="mt-6 border border-amber-700/40 bg-amber-700/5 px-6 py-2 font-mono text-sm transition duration-300 hover:bg-amber-700/20 hover:cursor-pointer disabled:opacity-50">
+        Find opponent
+    </button>
+}
+
+<p class="mt-10 text-sm">
+    <a href="leaderboard" class="text-amber-700 underline hover:text-amber-600">leaderboards -&gt;</a>
+</p>
+
+@code {
+    private GameKind selectedKind = GameKind.CardChess;
+    private TimeControl selectedClock = TimeControl.Presets[3];
+    private MatchmakingStatusDto? status;
+    private IReadOnlyList<PlayerRatingDto> ratings = [];
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized() => GameContext.Set("Play");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        Game.MatchFound += OnMatchFound;
+        Game.MatchmakingStatusChanged += OnStatusChanged;
+        try
+        {
+            await Game.EnsureConnectedAsync();
+            status = await Game.GetMatchmakingStatusAsync();
+            ratings = await Game.GetMyRatingsAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private string RatingLabel(GameKind kind) =>
+        ratings.FirstOrDefault(r => r.Kind == kind && r.Pool == RatingPool.Humans) is { } rating
+            ? $"{rating.Rating}{(rating.Provisional ? "?" : "")}"
+            : "1500?";
+
+    private async Task SearchAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            status = await Game.JoinMatchmakingAsync(selectedKind, selectedClock);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        try
+        {
+            status = await Game.LeaveMatchmakingAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void OnStatusChanged(MatchmakingStatusDto dto) => InvokeAsync(() =>
+    {
+        status = dto;
+        StateHasChanged();
+    });
+
+    private void OnMatchFound(MatchFoundDto found) =>
+        InvokeAsync(() => Nav.NavigateTo(GameRoutes.PathFor(found.Kind, found.RoomCode)));
+
+    public void Dispose()
+    {
+        Game.MatchFound -= OnMatchFound;
+        Game.MatchmakingStatusChanged -= OnStatusChanged;
+        if (status is { Searching: true })
+            _ = Game.LeaveMatchmakingAsync();
+    }
+}

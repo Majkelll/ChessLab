@@ -1,5 +1,6 @@
 using ChessLab.Core.Contracts;
 using ChessLab.Core.Games;
+using ChessLab.Core.Ratings;
 using ChessLab.Core.Rooms;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.SignalR;
@@ -15,6 +16,8 @@ public sealed class GameClient : IAsyncDisposable
     public event Action<GameUpdateEnvelopeDto>? GameUpdated;
     public event Func<Task>? Reconnected;
     public event Action<string>? NoticeReceived;
+    public event Action<MatchFoundDto>? MatchFound;
+    public event Action<MatchmakingStatusDto>? MatchmakingStatusChanged;
 
     public GameClient(NavigationManager navigationManager)
     {
@@ -28,6 +31,8 @@ public sealed class GameClient : IAsyncDisposable
         Connection.On<GameUpdateEnvelopeDto>("GameStarted", dto => GameUpdated?.Invoke(dto));
         Connection.On<GameUpdateEnvelopeDto>("GameUpdated", dto => GameUpdated?.Invoke(dto));
         Connection.On<string>("RoomNotice", message => NoticeReceived?.Invoke(message));
+        Connection.On<MatchFoundDto>("MatchFound", dto => MatchFound?.Invoke(dto));
+        Connection.On<MatchmakingStatusDto>("MatchmakingStatus", dto => MatchmakingStatusChanged?.Invoke(dto));
         Connection.Reconnected += _ => NotifyReconnectedAsync();
     }
 
@@ -71,6 +76,21 @@ public sealed class GameClient : IAsyncDisposable
 
     public Task SetClockSettingsAsync(string code, int initialSeconds, int incrementSeconds) =>
         CallAsync("SetClockSettings", code, initialSeconds, incrementSeconds);
+
+    public Task SetRatedAsync(string code, bool rated) => CallAsync("SetRated", code, rated);
+
+    public Task<IReadOnlyList<PlayerRatingDto>> GetMyRatingsAsync() =>
+        CallAsync<IReadOnlyList<PlayerRatingDto>>("GetMyRatings");
+
+    public Task<LeaderboardDto> GetLeaderboardAsync(GameKind kind, RatingPool pool) =>
+        CallAsync<LeaderboardDto>("GetLeaderboard", kind, pool);
+
+    public Task<MatchmakingStatusDto> JoinMatchmakingAsync(GameKind kind, TimeControl timeControl) =>
+        CallAsync<MatchmakingStatusDto>("JoinMatchmaking", kind, timeControl);
+
+    public Task<MatchmakingStatusDto> LeaveMatchmakingAsync() => CallAsync<MatchmakingStatusDto>("LeaveMatchmaking");
+
+    public Task<MatchmakingStatusDto> GetMatchmakingStatusAsync() => CallAsync<MatchmakingStatusDto>("GetMatchmakingStatus");
 
     public Task StartGameAsync(string code) => CallAsync("StartGame", code);
 

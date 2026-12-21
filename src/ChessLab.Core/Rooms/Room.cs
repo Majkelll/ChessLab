@@ -22,6 +22,7 @@ public sealed class Room
         kind is GameKind.HandAndBrain ? AllSeatIds : CardChessSeatIds;
 
     private readonly Dictionary<SeatId, SeatOccupant> seats;
+    private readonly Dictionary<SeatId, int> ratingDeltas = [];
 
     public string Code { get; }
     public Guid HostUserId { get; }
@@ -30,6 +31,10 @@ public sealed class Room
     public IReadOnlyList<SeatId> SeatIds { get; }
 
     public bool IsLocked { get; private set; }
+
+    public bool IsRated { get; private set; } = true;
+
+    public bool IsMatchmade { get; private set; }
 
     public TimeSpan InitialClock { get; private set; }
     public TimeSpan ClockIncrement { get; private set; }
@@ -57,6 +62,29 @@ public sealed class Room
 
         InitialClock = initial;
         ClockIncrement = increment;
+    }
+
+    public void MarkMatchmade()
+    {
+        EnsureNotLocked();
+        IsMatchmade = true;
+        IsRated = true;
+    }
+
+    public void SetRated(bool rated)
+    {
+        EnsureNotLocked();
+        if (IsMatchmade && !rated)
+            throw new InvalidOperationException("Matchmade games are always rated.");
+        IsRated = rated;
+    }
+
+    public IReadOnlyDictionary<SeatId, int> RatingDeltas => ratingDeltas;
+
+    public void RecordRatingDeltas(IEnumerable<KeyValuePair<SeatId, int>> deltas)
+    {
+        foreach (var (seat, delta) in deltas)
+            ratingDeltas[seat] = delta;
     }
 
     public IReadOnlyDictionary<SeatId, SeatOccupant> Seats => seats;

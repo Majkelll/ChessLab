@@ -64,6 +64,9 @@ namespace ChessLab.Data.Migrations
                     b.Property<DateTime>("FinishedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsRated")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -75,6 +78,10 @@ namespace ChessLab.Data.Migrations
                     b.Property<string>("MovesSan")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("RatingPool")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.Property<string>("RoomCode")
                         .IsRequired()
@@ -112,6 +119,12 @@ namespace ChessLab.Data.Migrations
                     b.Property<Guid>("GameRecordId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("RatingBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RatingDelta")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -132,6 +145,59 @@ namespace ChessLab.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("GameRecordPlayers");
+                });
+
+            modelBuilder.Entity("ChessLab.Data.PlayerRating", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Deviation")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Draws")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Games")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("LastPlayedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Losses")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Pool")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<double>("Rating")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Volatility")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "Pool", "Rating");
+
+                    b.HasIndex("UserId", "Kind", "Pool")
+                        .IsUnique();
+
+                    b.ToTable("PlayerRatings");
                 });
 
             modelBuilder.Entity("ChessLab.Data.UserLogin", b =>

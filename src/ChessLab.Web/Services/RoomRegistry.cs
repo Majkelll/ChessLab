@@ -47,6 +47,13 @@ public sealed class RoomRegistry
         entries.Values.Count(entry =>
             entry.Session.Room.HostUserId == userId && entry.Session.Game is not { IsGameOver: true });
 
+    public bool HasUnfinishedGameFor(Guid userId) =>
+        entries.Values.Any(entry =>
+        {
+            lock (entry.Session)
+                return entry.Session.Game is { IsGameOver: false } && entry.Session.Room.FindSeatOf(userId) is not null;
+        });
+
     public void Remove(string code) => entries.TryRemove(code, out _);
 
     public IReadOnlyList<string> RemoveStale(DateTimeOffset now, Func<string, bool> isArchived)

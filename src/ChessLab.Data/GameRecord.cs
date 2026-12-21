@@ -1,4 +1,5 @@
 using ChessLab.Core.Chess;
+using ChessLab.Core.Ratings;
 using ChessLab.Core.Rooms;
 
 namespace ChessLab.Data;
@@ -14,6 +15,8 @@ public class GameRecord
     public int MoveCount { get; set; }
     public string MovesSan { get; set; } = "";
     public string FinalFen { get; set; } = "";
+    public bool IsRated { get; set; }
+    public RatingPool? RatingPool { get; set; }
     public List<GameRecordPlayer> Players { get; set; } = [];
 }
 
@@ -27,4 +30,6 @@ public class GameRecordPlayer
     public Guid? UserId { get; set; }
     public string? DisplayName { get; set; }
     public BotDifficulty? BotDifficulty { get; set; }
+    public int? RatingBefore { get; set; }
+    public int? RatingDelta { get; set; }
 }

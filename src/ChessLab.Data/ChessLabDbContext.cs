@@ -13,6 +13,8 @@ public class ChessLabDbContext(DbContextOptions<ChessLabDbContext> options) : Db
 
     public DbSet<GameRecordPlayer> GameRecordPlayers => Set<GameRecordPlayer>();
 
+    public DbSet<PlayerRating> PlayerRatings => Set<PlayerRating>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -40,6 +42,7 @@ public class ChessLabDbContext(DbContextOptions<ChessLabDbContext> options) : Db
             entity.Property(g => g.Kind).HasConversion<string>().HasMaxLength(32);
             entity.Property(g => g.EndReason).HasConversion<string>().HasMaxLength(32);
             entity.Property(g => g.Winner).HasConversion<string>().HasMaxLength(8);
+            entity.Property(g => g.RatingPool).HasConversion<string>().HasMaxLength(8);
             entity.HasMany(g => g.Players)
                 .WithOne(p => p.GameRecord!)
                 .HasForeignKey(p => p.GameRecordId)
@@ -53,6 +56,14 @@ public class ChessLabDbContext(DbContextOptions<ChessLabDbContext> options) : Db
             entity.Property(p => p.Role).HasConversion<string>().HasMaxLength(16);
             entity.Property(p => p.BotDifficulty).HasConversion<string>().HasMaxLength(16);
             entity.Property(p => p.DisplayName).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<PlayerRating>(entity =>
+        {
+            entity.HasIndex(r => new { r.UserId, r.Kind, r.Pool }).IsUnique();
+            entity.HasIndex(r => new { r.Kind, r.Pool, r.Rating });
+            entity.Property(r => r.Kind).HasConversion<string>().HasMaxLength(32);
+            entity.Property(r => r.Pool).HasConversion<string>().HasMaxLength(8);
         });
     }
 }
