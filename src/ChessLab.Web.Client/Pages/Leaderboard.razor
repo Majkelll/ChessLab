@@ -1,0 +1,139 @@
+@page "/leaderboard"
+@attribute [Authorize]
+@using ChessLab.Core.Contracts
+@using ChessLab.Core.Ratings
+@using ChessLab.Core.Rooms
+@using ChessLab.Web.Client.Services
+@inject GameClient Game
+@inject CurrentGameContext GameContext
+
+<PageTitle>Leaderboards</PageTitle>
+
+<h1 class="text-3xl font-semibold leading-tight sm:text-4xl">Leaderboards</h1>
+<p class="mt-2 text-sm text-espresso-soft">
+    One Glicko-2 rating per game, kept apart for games against people and games against bots.
+    A rating marked ? is still provisional and stays off the board until it settles.
+</p>
+
+<div class="mt-6 flex flex-wrap gap-2">
+    @foreach (var kind in Enum.GetValues<GameKind>())
+    {
+        <button data-testid="@($"leaderboard-kind-{kind}")" @onclick="() => SelectAsync(kind, pool)"
+                class="border px-3 py-1.5 font-mono text-sm transition duration-300 hover:cursor-pointer @(kind == this.kind ? "border-amber-700 bg-amber-700/15" : "border-espresso/16 bg-white/40 hover:border-amber-600/60")">
+            @GameKindText.Of(kind)
+        </button>
+    }
+</div>
+
+<div class="mt-3 flex gap-2 font-mono text-sm">
+    @foreach (var option in Enum.GetValues<RatingPool>())
+    {
+        <button data-testid="@($"leaderboard-pool-{option}")" @onclick="() => SelectAsync(kind, option)"
+                class="border px-3 py-1 transition duration-300 hover:cursor-pointer @(option == pool ? "border-moss bg-moss/15" : "border-espresso/16 bg-white/40 hover:border-moss/60")">
+            @RatingText.PoolLabel(option)
+        </button>
+    }
+</div>
+
+@if (error is not null)
+{
+    <p data-testid="leaderboard-error" class="mt-6 text-sm text-rust">@error</p>
+}
+else if (board is null)
+{
+    <p class="mt-6 text-espresso/42">Loading<span class="blink-cursor" aria-hidden="true">_</span></p>
+}
+else
+{
+    @if (board.Mine is { } mine)
+    {
+        <p data-testid="leaderboard-mine" class="mt-6 font-mono text-sm">
+            <span class="text-espresso-soft">you:</span>
+            <span class="font-semibold">@mine.Rating@(mine.Provisional ? "?" : "")</span>
+            <span class="text-espresso-soft">±@mine.Deviation · @mine.Games games · @mine.Wins W / @mine.Losses L / @mine.Draws D</span>
+        </p>
+    }
+    else
+    {
+        <p data-testid="leaderboard-mine" class="mt-6 font-mono text-sm text-espresso-soft">
+            You have no @RatingText.PoolLabel(pool) rating in @GameKindText.Of(kind) yet. Everyone starts at 1500?.
+        </p>
+    }
+
+    @if (board.Entries.Count == 0)
+    {
+        <p data-testid="leaderboard-empty" class="mt-4 text-sm text-espresso-soft">Nobody has an established rating here yet.</p>
+    }
+    else
+    {
+        <table data-testid="leaderboard-table" class="mt-4 w-full font-mono text-sm sm:w-fit">
+            <thead class="text-left text-xs text-espresso/42">
+                <tr>
+                    <th class="py-1 pr-6 font-normal">#</th>
+                    <th class="py-1 pr-6 font-normal">PLAYER</th>
+                    <th class="py-1 pr-6 font-normal">RATING</th>
+                    <th class="py-1 font-normal">GAMES</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in board.Entries)
+                {
+                    <tr data-testid="leaderboard-row" class="border-t border-espresso/16 @(entry.UserId == myUserId ? "bg-amber-700/10" : "")">
+                        <td class="py-1.5 pr-6 text-espresso-soft">@entry.Rank</td>
+                        <td class="py-1.5 pr-6">
+                            <span class="flex items-center gap-2">
+                                @if (entry.AvatarUrl is { Length: > 0 } avatar)
+                                {
+                                    <img src="@avatar" alt="" class="h-5 w-5 rounded-full" />
+                                }
+                                @entry.DisplayName
+                            </span>
+                        </td>
+                        <td class="py-1.5 pr-6 font-semibold">@entry.Rating</td>
+                        <td class="py-1.5 text-espresso-soft">@entry.Games</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private GameKind kind = GameKind.HandAndBrain;
+    private RatingPool pool = RatingPool.Humans;
+    private LeaderboardDto? board;
+    private Guid myUserId;
+    private string? error;
+
+    protected override void OnInitialized() => GameContext.Set("Leaderboards");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        var authState = await AuthStateTask!;
+        myUserId = Guid.Parse(authState.User.FindFirst("buid")!.Value);
+        await SelectAsync(kind, pool);
+        StateHasChanged();
+    }
+
+    private async Task SelectAsync(GameKind selectedKind, RatingPool selectedPool)
+    {
+        kind = selectedKind;
+        pool = selectedPool;
+        board = null;
+        error = null;
+        try
+        {
+            await Game.EnsureConnectedAsync();
+            board = await Game.GetLeaderboardAsync(kind, pool);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

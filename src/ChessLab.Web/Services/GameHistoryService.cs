@@ -54,6 +54,8 @@ public sealed class GameHistoryService(ChessLabDbContext db)
         record.Players
             .OrderBy(p => p.Side)
             .ThenBy(p => p.Role)
-            .Select(p => new GameHistoryPlayerDto(p.Side, p.Role, p.UserId, p.DisplayName, p.BotDifficulty))
-            .ToArray());
+            .Select(p => new GameHistoryPlayerDto(p.Side, p.Role, p.UserId, p.DisplayName, p.BotDifficulty, p.RatingBefore, p.RatingDelta))
+            .ToArray(),
+        record.IsRated,
+        record.RatingPool);
 }

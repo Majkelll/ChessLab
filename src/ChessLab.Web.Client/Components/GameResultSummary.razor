@@ -1,3 +1,4 @@
+@using ChessLab.Web.Client.Services
 @using ChessLab.Core.Chess
 @using ChessLab.Core.Contracts
 @using ChessLab.Core.Rooms
@@ -6,6 +7,11 @@
     <span class="border border-espresso/16 bg-paper px-2 py-0.5 text-xs">@KindLabel(Entry.Kind)</span>
     <span class="text-espresso-soft">@Opponents()</span>
     <span class="@ResultClass()">@ResultLabel()</span>
+    @if (ViewerDelta() is { } delta)
+    {
+        <span data-testid="history-rating-delta" class="text-xs @(delta >= 0 ? "text-moss" : "text-rust")">@RatingText.Signed(delta)</span>
+    }
+    <span class="text-espresso-soft/60 text-xs">@(Entry.IsRated && Entry.Pool is { } pool ? $"rated {RatingText.PoolLabel(pool)}" : "casual")</span>
     <span class="text-espresso-soft/60 text-xs">@Entry.MoveCount moves · <span data-testid="history-end-reason">@ReasonLabel(Entry.EndReason)</span></span>
     <span class="text-espresso-soft/60 text-xs">@Entry.FinishedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
 </div>
@@ -15,6 +21,9 @@
     [Parameter] public Guid? ViewerUserId { get; set; }
 
     private Side? ViewerSide => Entry.Players.FirstOrDefault(p => p.UserId is { } id && id == ViewerUserId)?.Side;
+
+    private int? ViewerDelta() =>
+        Entry.Players.FirstOrDefault(p => p.UserId is { } id && id == ViewerUserId)?.RatingDelta;
 
     private string ResultLabel()
     {
@@ -50,18 +59,7 @@
             ? $"bot ({BotDifficultyElo.Approximate(difficulty)} Elo)"
             : player.DisplayName ?? "unknown";
 
-    private static string KindLabel(GameKind kind) => kind switch
-    {
-        GameKind.CardChess => "Card Chess",
-        GameKind.ArcaneChess => "Arcane Chess",
-        GameKind.BiddingChess => "Bidding Chess",
-        GameKind.ProgressiveChess => "Progressive Chess",
-        GameKind.AliceChess => "Alice Chess",
-        GameKind.AbsorptionChess => "Absorption Chess",
-        GameKind.MartianChess => "Martian Chess",
-        GameKind.DraftChess => "Draft Chess",
-        _ => "Hand and Brain",
-    };
+    private static string KindLabel(GameKind kind) => GameKindText.Of(kind);
 
     private static string ReasonLabel(GameEndReason reason) => reason switch
     {

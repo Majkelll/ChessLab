@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using ChessLab.Core.Contracts;
 using ChessLab.Core.Games;
+using ChessLab.Core.Ratings;
 using ChessLab.Core.Rooms;
+using ChessLab.Data;
 using ChessLab.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -16,6 +18,9 @@ public sealed class GameHub(
     BotRunner botRunner,
     BotAvailability botAvailability,
     GameHistoryService history,
+    RatingService ratingService,
+    RatingBoard ratingBoard,
+    Matchmaker matchmaker,
     TimeProvider time,
     IConfiguration configuration) : Hub
 {
@@ -59,11 +64,28 @@ public sealed class GameHub(
     public override Task OnDisconnectedAsync(Exception? exception)
     {
         connections.Leave(Context.ConnectionId);
+        matchmaker.ConnectionClosed(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }
 
     public Task<IReadOnlyList<GameHistoryEntryDto>> GetMyGameHistory(int limit = 50) =>
         history.ForUserAsync(UserId, Math.Clamp(limit, 1, 200));
+
+    public Task<IReadOnlyList<PlayerRatingDto>> GetMyRatings() => ratingService.ForUserAsync(UserId);
+
+    public Task<LeaderboardDto> GetLeaderboard(GameKind kind, RatingPool pool) =>
+        ratingService.LeaderboardAsync(kind, pool, UserId);
+
+    public Task<MatchmakingStatusDto> JoinMatchmaking(GameKind kind, TimeControl timeControl) =>
+        matchmaker.JoinAsync(UserId, DisplayName, Context.ConnectionId, kind, timeControl);
+
+    public MatchmakingStatusDto LeaveMatchmaking()
+    {
+        matchmaker.Leave(UserId);
+        return matchmaker.StatusOf(UserId);
+    }
+
+    public MatchmakingStatusDto GetMatchmakingStatus() => matchmaker.StatusOf(UserId);
 
     public Task<GameHistoryDetailDto?> GetGameHistoryEntry(Guid id) => history.ByIdAsync(id);
 
@@ -75,6 +97,7 @@ public sealed class GameHub(
         if (registry.Find(code) is not { } session)
             return null;
 
+        await LoadRatingsOfSeatedAsync(session);
         await SwitchToRoomGroupAsync(session.Room.Code);
         return RoomDtoOf(session);
     }
@@ -89,12 +112,13 @@ public sealed class GameHub(
         connections.Join(code, Context.ConnectionId, UserId);
     }
 
-    public Task ClaimSeat(string code, SeatId seatId)
+    public async Task ClaimSeat(string code, SeatId seatId)
     {
         var session = registry.Get(code);
         var userId = UserId;
         var displayName = DisplayName;
-        return ChangeRoom(session, room => room.ClaimSeat(seatId, userId, displayName));
+        await ratingBoard.EnsureLoadedAsync(userId, session.Room.Kind);
+        await ChangeRoom(session, room => room.ClaimSeat(seatId, userId, displayName));
     }
 
     public Task LeaveSeat(string code, SeatId seatId)
@@ -117,6 +141,13 @@ public sealed class GameHub(
         var session = registry.Get(code);
         EnsureCallerIsHost(session, "Only the room's host can clear a seat.");
         return ChangeRoom(session, room => room.ClearSeat(seatId));
+    }
+
+    public Task SetRated(string code, bool rated)
+    {
+        var session = registry.Get(code);
+        EnsureCallerIsHost(session, "Only the room's host can change whether the game is rated.");
+        return ChangeRoom(session, room => room.SetRated(rated));
     }
 
     public Task SetClockSettings(string code, int initialSeconds, int incrementSeconds)
@@ -205,10 +236,20 @@ public sealed class GameHub(
         lock (session)
         {
             change(session.Room);
-            state = GameDtoMapper.ToRoomDto(session, botAvailability.IsAvailable);
+            state = GameDtoMapper.ToRoomDto(session, botAvailability.IsAvailable, ratingBoard);
         }
 
         return Clients.Group(session.Room.Code).SendAsync("RoomUpdated", state);
+    }
+
+    private async Task LoadRatingsOfSeatedAsync(IRoomSession session)
+    {
+        Guid[] seated;
+        lock (session)
+            seated = [.. session.Room.Seats.Values.Where(o => o.Kind == OccupantKind.Human).Select(o => o.UserId!.Value)];
+
+        foreach (var userId in seated)
+            await ratingBoard.EnsureLoadedAsync(userId, session.Room.Kind);
     }
 
     private async Task BroadcastGame(IRoomSession session, string eventName)

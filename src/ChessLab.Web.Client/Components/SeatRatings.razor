@@ -1,0 +1,31 @@
+@using ChessLab.Web.Client.Services
+@using ChessLab.Core.Chess
+@using ChessLab.Core.Contracts
+@using ChessLab.Core.Rooms
+
+@if (Room is not null)
+{
+    <div data-testid="seat-ratings" class="mt-4 flex shrink-0 flex-col gap-1 font-mono text-xs">
+        <span class="text-espresso/42">
+            @(Room.IsRated ? $"RATED · {RatingText.PoolLabel(Room.Pool)}" : "CASUAL")
+        </span>
+        @foreach (var seat in Room.Seats.Where(s => s.Kind != OccupantKind.Empty))
+        {
+            <span data-testid="@($"seat-rating-{seat.Id.Side}-{seat.Id.Role}")">
+                <span class="@(seat.Id.Side == Side.White ? "text-amber-700" : "text-moss")">@SeatLabel(seat.Id)</span>
+                @NameOf(seat)
+                <RatingBadge Seat="seat" />
+            </span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public RoomStateDto? Room { get; set; }
+
+    private static string SeatLabel(SeatId id) =>
+        id.Role == SeatRole.Player ? id.Side.ToString().ToLowerInvariant() : $"{id.Side.ToString().ToLowerInvariant()} {id.Role.ToString().ToLowerInvariant()}";
+
+    private static string NameOf(SeatSnapshot seat) =>
+        seat.Kind == OccupantKind.Bot ? $"bot {seat.Difficulty}" : seat.DisplayName ?? "";
+}

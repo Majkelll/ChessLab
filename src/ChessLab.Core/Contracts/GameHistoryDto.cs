@@ -1,4 +1,5 @@
 using ChessLab.Core.Chess;
+using ChessLab.Core.Ratings;
 using ChessLab.Core.Rooms;
 
 namespace ChessLab.Core.Contracts;
@@ -8,7 +9,9 @@ public sealed record GameHistoryPlayerDto(
     SeatRole Role,
     Guid? UserId,
     string? DisplayName,
-    BotDifficulty? BotDifficulty);
+    BotDifficulty? BotDifficulty,
+    int? RatingBefore = null,
+    int? RatingDelta = null);
 
 public sealed record GameHistoryEntryDto(
     Guid Id,
@@ -18,7 +21,9 @@ public sealed record GameHistoryEntryDto(
     GameEndReason EndReason,
     Side? Winner,
     int MoveCount,
-    IReadOnlyList<GameHistoryPlayerDto> Players);
+    IReadOnlyList<GameHistoryPlayerDto> Players,
+    bool IsRated = false,
+    RatingPool? Pool = null);
 
 public sealed record GameHistoryDetailDto(
     GameHistoryEntryDto Summary,

@@ -28,6 +28,17 @@
             </button>
         </form>
 
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+            <a data-testid="play-online-link" href="play"
+               class="border border-amber-700/40 bg-amber-700/10 px-4 py-2 font-mono text-sm transition duration-300 hover:bg-amber-700/25">
+                Play online (rated) -&gt;
+            </a>
+            <a data-testid="leaderboard-link" href="leaderboard"
+               class="font-mono text-sm text-espresso-soft transition duration-300 hover:text-amber-700">
+                leaderboards -&gt;
+            </a>
+        </div>
+
         @if (!string.IsNullOrEmpty(error))
         {
             <p data-testid="home-error" class="mt-3 text-sm text-rust">@error</p>

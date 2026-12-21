@@ -3,6 +3,7 @@
 @using ChessLab.Core.Chess
 @using ChessLab.Core.Contracts
 @using ChessLab.Core.Rooms
+@using ChessLab.Web.Client.Components
 @using ChessLab.Web.Client.Services
 @using Microsoft.AspNetCore.Components.Authorization
 @inject GameClient Game
@@ -126,6 +127,7 @@ else
                             {
                                 <span data-testid="seat-occupant-name" class="text-sm">
                                     @seat.DisplayName
+                                    <RatingBadge Seat="seat" />
                                     @if (seat.UserId == myUserId)
                                     {
                                         <button data-testid="seat-leave-btn"
@@ -212,6 +214,7 @@ else
                         {
                             <span data-testid="seat-occupant-name" class="text-sm">
                                 @seat.DisplayName
+                                <RatingBadge Seat="seat" />
                                 @if (seat.UserId == myUserId)
                                 {
                                     <button data-testid="seat-leave-btn"
@@ -251,6 +254,21 @@ else
         else
         {
             <span data-testid="clock-settings-display">@(room.InitialClockSeconds / 60) min + @room.ClockIncrementSeconds s increment</span>
+        }
+    </div>
+
+    <div class="mt-2 flex flex-wrap items-center gap-2 border border-espresso/16 bg-white/30 px-3 py-2 font-mono text-sm">
+        <span class="text-moss">:set</span>
+        <span class="text-espresso-soft">rated=</span>
+        @if (room.HostUserId == myUserId && !room.IsMatchmade)
+        {
+            <input type="checkbox" data-testid="rated-toggle" checked="@room.IsRated"
+                   @onchange="OnRatedChangedAsync" class="accent-amber-700" />
+        }
+        <span data-testid="rated-display">@(room.IsRated ? "yes" : "no")</span>
+        @if (room.IsRated)
+        {
+            <span class="text-espresso-soft">· counts for the @RatingText.PoolLabel(room.Pool) @GameKindText.Of(room.Kind) rating</span>
         }
     </div>
 
@@ -361,6 +379,12 @@ else
 
     private bool CanStart() => IsFull() && !isStarting && (room!.BotsAvailable || !HasBotSeat());
 
+    private async Task OnRatedChangedAsync(ChangeEventArgs args)
+    {
+        try { await Game.SetRatedAsync(Code, args.Value is true); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
     private static string EloLabel(BotDifficulty difficulty) => $"~{BotDifficultyElo.Approximate(difficulty)} Elo";
 
     private void InitializeClockSettingsOnce(RoomStateDto currentRoom)
@@ -440,18 +464,7 @@ else
         catch (Exception ex) { error = ex.Message; isStarting = false; }
     }
 
-    private static string GameName(GameKind kind) => kind switch
-    {
-        GameKind.CardChess => "Card Chess",
-        GameKind.ArcaneChess => "Arcane Chess",
-        GameKind.BiddingChess => "Bidding Chess",
-        GameKind.ProgressiveChess => "Progressive Chess",
-        GameKind.AliceChess => "Alice Chess",
-        GameKind.AbsorptionChess => "Absorption Chess",
-        GameKind.MartianChess => "Martian Chess",
-        GameKind.DraftChess => "Draft Chess",
-        _ => "Hand and Brain",
-    };
+    private static string GameName(GameKind kind) => GameKindText.Of(kind);
 
     private async Task CopyLinkAsync()
     {

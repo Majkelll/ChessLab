@@ -15,16 +15,18 @@ public sealed class GameBroadcaster
     private readonly GameArchive archive;
     private readonly RoomRegistry registry;
     private readonly BotAvailability availability;
+    private readonly RatingBoard ratings;
     private readonly ILogger<GameBroadcaster> logger;
 
     public GameBroadcaster(IHubContext<GameHub> hub, RoomConnections connections, GameArchive archive,
-        RoomRegistry registry, BotAvailability availability, ILogger<GameBroadcaster> logger)
+        RoomRegistry registry, BotAvailability availability, RatingBoard ratings, ILogger<GameBroadcaster> logger)
     {
         this.hub = hub;
         this.connections = connections;
         this.archive = archive;
         this.registry = registry;
         this.availability = availability;
+        this.ratings = ratings;
         this.logger = logger;
         availability.Changed += () => _ = BotAvailabilityChangedAsync();
     }
@@ -52,13 +54,18 @@ public sealed class GameBroadcaster
         if (eventName == GameStarted || !session.HasActiveGame)
             await hub.Clients.Group(session.Room.Code).SendAsync("RoomUpdated", RoomStateOf(session), ct);
 
+        if (archive.IsArchived(session.Room.Code) || session.HasActiveGame || session.Game is null)
+            return;
+
         await archive.RecordIfFinishedAsync(session);
+        if (archive.IsArchived(session.Room.Code))
+            await hub.Clients.Group(session.Room.Code).SendAsync("RoomUpdated", RoomStateOf(session), ct);
     }
 
     public RoomStateDto RoomStateOf(IRoomSession session)
     {
         lock (session)
-            return GameDtoMapper.ToRoomDto(session, availability.IsAvailable);
+            return GameDtoMapper.ToRoomDto(session, availability.IsAvailable, ratings);
     }
 
     public Task NoticeAsync(string roomCode, string message) =>
