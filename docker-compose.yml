@@ -8,6 +8,8 @@ services:
     environment:
       - Authentication__Google__ClientId=${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID in .env}
       - Authentication__Google__ClientSecret=${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET in .env}
+      - Authentication__Twitch__ClientId=${TWITCH_CLIENT_ID:-}
+      - Authentication__Twitch__ClientSecret=${TWITCH_CLIENT_SECRET:-}
       - ConnectionStrings__Default=Host=db;Database=chesslab;Username=chesslab;Password=chesslab
       - Bots__ServiceUrl=http://bots:8080/
       - Bots__ServiceKey=${BOT_SERVICE_KEY:-local-compose-bot-service-key-0123456789}

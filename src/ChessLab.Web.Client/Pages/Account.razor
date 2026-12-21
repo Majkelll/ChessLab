@@ -1,0 +1,88 @@
+@page "/account"
+@attribute [Authorize]
+@using ChessLab.Web.Client.Accounts
+@using ChessLab.Web.Client.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@inject SignInProviders Providers
+@inject CurrentGameContext GameContext
+
+<PageTitle>Account</PageTitle>
+
+<h1 class="text-3xl font-semibold leading-tight sm:text-4xl">Account</h1>
+
+<AuthorizeView>
+    <div class="mt-4 flex items-center gap-3">
+        @if (AccountClaims.AvatarOf(context.User) is { Length: > 0 } avatar)
+        {
+            <img src="@avatar" alt="" class="h-10 w-10 rounded-full" />
+        }
+        <span data-testid="account-name" class="text-lg">@context.User.Identity?.Name</span>
+    </div>
+
+    @if (ErrorMessage is { } message)
+    {
+        <p data-testid="account-error" class="mt-4 text-sm text-rust">@message</p>
+    }
+
+    <h2 class="mt-8 text-sm font-normal text-amber-700">SIGN-IN METHODS</h2>
+
+    @if (AccountClaims.LoginsOf(context.User) is { Count: > 0 } logins)
+    {
+        <ul class="mt-3 flex flex-col gap-2 sm:w-fit">
+            @foreach (var provider in Providers.Offered)
+            {
+                var linked = logins.FirstOrDefault(l => l.Provider == provider.Key);
+                <li data-testid="account-row-@provider.Key"
+                    class="flex items-center justify-between gap-6 border border-espresso/16 bg-white/40 px-3 py-2">
+                    <span class="w-20 text-sm">@provider.DisplayName</span>
+                    <span data-testid="account-login-@provider.Key" class="flex-1 truncate text-sm text-espresso-soft">
+                        @(linked?.ProviderName ?? "-")
+                    </span>
+                    @if (linked is null)
+                    {
+                        <a data-testid="link-@provider.Key" href="Account/Link/@provider.Key" target="_top"
+                           class="border border-moss/40 px-3 py-1 font-mono text-sm transition duration-300 hover:bg-moss/10">
+                            Link
+                        </a>
+                    }
+                    else if (logins.Count > 1)
+                    {
+                        <form method="post" action="Account/Unlink/@provider.Key">
+                            <button data-testid="unlink-@provider.Key" type="submit"
+                                    class="border border-rust/40 px-3 py-1 font-mono text-sm transition duration-300 hover:bg-rust/10 hover:cursor-pointer">
+                                Unlink
+                            </button>
+                        </form>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p class="mt-3 text-sm text-espresso-soft">
+            Your session is older than this page.
+            <a data-testid="account-relogin" href="Account/Login?returnUrl=/account"
+               class="text-amber-700 underline hover:text-amber-600">Sign in again</a>
+            to manage your sign-in methods.
+        </p>
+    }
+</AuthorizeView>
+
+@code {
+    private const string TakenPrefix = "taken-";
+
+    [SupplyParameterFromQuery(Name = "error")]
+    private string? Error { get; set; }
+
+    private string? ErrorMessage => Error switch
+    {
+        "last-login" => "You cannot unlink your only sign-in method.",
+        { } code when code.StartsWith(TakenPrefix, StringComparison.Ordinal) =>
+            $"This {SignInProviders.DisplayNameOf(code[TakenPrefix.Length..])} account is already used by another ChessLab account.",
+        _ => null,
+    };
+
+    protected override void OnInitialized() => GameContext.Set(null);
+}

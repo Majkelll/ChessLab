@@ -7,6 +7,8 @@ public class ChessLabDbContext(DbContextOptions<ChessLabDbContext> options) : Db
 {
     public DbSet<AppUser> Users => Set<AppUser>();
 
+    public DbSet<UserLogin> UserLogins => Set<UserLogin>();
+
     public DbSet<GameRecord> GameRecords => Set<GameRecord>();
 
     public DbSet<GameRecordPlayer> GameRecordPlayers => Set<GameRecordPlayer>();
@@ -17,7 +19,17 @@ public class ChessLabDbContext(DbContextOptions<ChessLabDbContext> options) : Db
     {
         modelBuilder.Entity<AppUser>(entity =>
         {
-            entity.HasIndex(u => u.GoogleSubjectId).IsUnique();
+            entity.HasMany(u => u.Logins)
+                .WithOne(l => l.User!)
+                .HasForeignKey(l => l.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserLogin>(entity =>
+        {
+            entity.HasIndex(l => new { l.Provider, l.ProviderKey }).IsUnique();
+            entity.HasIndex(l => new { l.UserId, l.Provider }).IsUnique();
+            entity.Property(l => l.Provider).HasMaxLength(16);
         });
 
         modelBuilder.Entity<GameRecord>(entity =>
