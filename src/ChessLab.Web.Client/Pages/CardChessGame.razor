@@ -56,16 +56,16 @@ else
                         @for (var i = 0; i < opponentHand.Count; i++)
                         {
                             var card = opponentHand[i];
-                            var marked = PendingRerollOf(handOwnerSide).Contains(card);
-                            <HandCard @key="card"
+                            var marked = PendingRerollOf(handOwnerSide).Contains(i);
+                            <HandCard @key="CardKey(i, card)"
                                       Interactive="false"
                                       Size="mini"
-                                      Glyph="@PieceKindDisplay.Glyph(card.ToPieceKind())"
-                                      Label="@PieceKindDisplay.Label(card.ToPieceKind())"
+                                      Glyph="@PieceKindDisplay.Glyph(card)"
+                                      Label="@PieceKindDisplay.Label(card)"
                                       Marked="marked"
                                       Index="i"
                                       Count="opponentHand.Count"
-                                      Title="@(marked ? $"{PieceKindDisplay.Label(card.ToPieceKind())} — marked for reroll" : PieceKindDisplay.Label(card.ToPieceKind()))" />
+                                      Title="@(marked ? $"{PieceKindDisplay.Label(card)} — marked for reroll" : PieceKindDisplay.Label(card))" />
                         }
                     </div>
                     <p class="mt-1 font-mono text-[10px] uppercase tracking-wide text-espresso-soft/60">
@@ -93,22 +93,23 @@ else
                             @for (var i = 0; i < hand.Count; i++)
                             {
                                 var card = hand[i];
-                                var marked = PendingRerollOf(mine.Side).Contains(card);
-                                <HandCard @key="card"
-                                          TestId="@($"hand-card-{card}")"
-                                          Glyph="@PieceKindDisplay.Glyph(card.ToPieceKind())"
-                                          Label="@PieceKindDisplay.Label(card.ToPieceKind())"
+                                var slot = i;
+                                var marked = PendingRerollOf(mine.Side).Contains(slot);
+                                <HandCard @key="CardKey(slot, card)"
+                                          TestId="@($"hand-card-{slot}")"
+                                          Glyph="@PieceKindDisplay.Glyph(card)"
+                                          Label="@PieceKindDisplay.Label(card)"
                                           Marked="marked"
                                           Disabled="!canToggle"
                                           Index="i"
                                           Count="hand.Count"
-                                          Title="@(marked ? $"{PieceKindDisplay.Label(card.ToPieceKind())} — marked for reroll next turn" : PieceKindDisplay.Label(card.ToPieceKind()))"
-                                          OnClick="() => ToggleRerollAsync(card)" />
+                                          Title="@(marked ? $"{PieceKindDisplay.Label(card)} — swapped for a new card when you move" : PieceKindDisplay.Label(card))"
+                                          OnClick="() => ToggleRerollAsync(slot)" />
                             }
                         </div>
                         <div class="relative flex w-full flex-col items-center gap-1 text-center font-mono text-xs text-espresso-soft/70" data-testid="hand-hint">
                             <p class="uppercase tracking-wide">Your hand</p>
-                            <p class="@(canToggle ? "" : "invisible")">click a card to mark it for reroll (swapped in next turn, can't be played now)</p>
+                            <p class="@(canToggle ? "" : "invisible")">click up to 2 cards to swap them for new ones with your move (a marked card can't be played)</p>
                             <span class="absolute top-0 right-0 border border-rust/50 bg-rust/10 px-1.5 py-0.5 text-[10px] text-rust @(canToggle && markedCount > 0 ? "" : "invisible")" data-testid="reroll-marked-count">
                                 @markedCount / @GameState.MaxRerollSelection marked ↻
                             </span>
@@ -118,16 +119,10 @@ else
             </div>
 
             <div class="mt-2 min-h-10 shrink-0 max-lg:mt-0 max-lg:min-h-0">
-                @if (cards.EmergencyMoveAvailable && isMyTurn)
+                @if (cards.FreeMove && isMyTurn)
                 {
-                    <p data-testid="emergency-move-banner" class="border border-rust/40 bg-rust/5 px-3 py-2 font-mono text-sm text-rust">
-                        No card can save you — move any piece to escape check (costs 1 HP).
-                    </p>
-                }
-                else if (cards.HandHasNoPlayableCard && isMyTurn)
-                {
-                    <p data-testid="no-playable-card-banner" class="border border-espresso/16 bg-white/40 px-3 py-2 font-mono text-sm text-espresso-soft">
-                        No card in your hand can move right now — pick any piece, free of charge.
+                    <p data-testid="free-move-banner" class="border border-rust/40 bg-rust/5 px-3 py-2 font-mono text-sm text-rust">
+                        No card in your hand can move — you lost a heart and may move any piece.
                     </p>
                 }
                 else if (isMyTurn && !state.IsGameOver && state.AvailableMoves.Count == 0 && PendingRerollOf(state.SideToMove).Count > 0)
@@ -307,9 +302,11 @@ else
 
     private static string HpTestId(Side side) => side == Side.White ? "hp-white" : "hp-black";
 
-    private IReadOnlyList<CardRank> HandOf(Side side) => side == Side.White ? cards.WhiteHand : cards.BlackHand;
+    private IReadOnlyList<PieceKind> HandOf(Side side) => side == Side.White ? cards.WhiteHand : cards.BlackHand;
 
-    private IReadOnlyList<CardRank> PendingRerollOf(Side side) =>
+    private static string CardKey(int slot, PieceKind card) => $"{slot}:{card}";
+
+    private IReadOnlyList<int> PendingRerollOf(Side side) =>
         side == Side.White ? cards.WhitePendingReroll : cards.BlackPendingReroll;
 
     private string HpHearts(Side side)
@@ -324,10 +321,8 @@ else
 
     private string TurnStatusText()
     {
-        if (cards.EmergencyMoveAvailable)
-            return "in check, no card helps — Emergency Move (costs 1 HP)";
-        if (cards.HandHasNoPlayableCard)
-            return "no hand card can move — picking freely";
+        if (cards.FreeMove)
+            return "no card could move — lost a heart, moving freely";
         return "choosing a move from hand";
     }
 
@@ -352,22 +347,22 @@ else
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task ToggleRerollAsync(CardRank card)
+    private async Task ToggleRerollAsync(int slot)
     {
         if (mySeat is not { } mine || state is null)
             return;
 
         var current = PendingRerollOf(mine.Side).ToList();
-        if (current.Contains(card))
+        if (current.Contains(slot))
         {
-            current.Remove(card);
+            current.Remove(slot);
         }
         else
         {
             if (current.Count >= GameState.MaxRerollSelection)
                 return;
 
-            current.Add(card);
+            current.Add(slot);
         }
 
         try { await Game.PerformActionAsync(Code, GameAction.SelectReroll(current)); }

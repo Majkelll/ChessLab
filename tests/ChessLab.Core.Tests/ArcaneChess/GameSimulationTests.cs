@@ -120,7 +120,7 @@ public class GameSimulationTests
             SpellRank.Peek or SpellRank.Feint or SpellRank.Jam or SpellRank.DeepBreath
                 or SpellRank.Mend or SpellRank.Reshuffle or SpellRank.ExtraTurn or SpellRank.Restoration => new SpellTarget(),
             SpellRank.SnapSwap => game.HandOf(side).Count > 0
-                ? new SpellTarget(HandCard: game.HandOf(side)[rng.Next(game.HandOf(side).Count)])
+                ? new SpellTarget(HandSlot: rng.Next(game.HandOf(side).Count))
                 : null,
             SpellRank.Shield or SpellRank.MindSwap =>
                 RandomSquare(fen, rng, c => IsOwn(c, side) && !IsKing(c)) is { } s ? new SpellTarget(Primary: s) : null,

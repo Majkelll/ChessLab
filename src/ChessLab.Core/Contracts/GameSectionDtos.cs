@@ -1,7 +1,6 @@
 using ChessLab.Core.ArcaneChess;
 using ChessLab.Core.Bidding;
 using ChessLab.Core.Draft;
-using ChessLab.Core.CardChess;
 using ChessLab.Core.Chess;
 using ChessLab.Core.HandBrain;
 
@@ -13,12 +12,11 @@ public sealed record HandBrainSectionDto(
     IReadOnlyList<PieceKind> AvailablePieceKinds);
 
 public sealed record CardChessSectionDto(
-    IReadOnlyList<CardRank> WhiteHand,
-    IReadOnlyList<CardRank> BlackHand,
-    IReadOnlyList<CardRank> WhitePendingReroll,
-    IReadOnlyList<CardRank> BlackPendingReroll,
-    bool EmergencyMoveAvailable,
-    bool HandHasNoPlayableCard,
+    IReadOnlyList<PieceKind> WhiteHand,
+    IReadOnlyList<PieceKind> BlackHand,
+    IReadOnlyList<int> WhitePendingReroll,
+    IReadOnlyList<int> BlackPendingReroll,
+    bool FreeMove,
     int WhiteHp,
     int BlackHp);
 

@@ -8,7 +8,7 @@ namespace ChessLab.Core.Rooms;
 
 public sealed class ArcaneChessSession(Room room, Func<IChessRulesEngine> engineFactory) : RoomSession<GameState>(room)
 {
-    public ArcaneChessSession(Room room) : this(room, static () => new GeraChessRulesEngine())
+    public ArcaneChessSession(Room room) : this(room, static () => GeraChessRulesEngine.WithoutDrawRules())
     {
     }
 
@@ -34,10 +34,12 @@ public sealed class ArcaneChessSession(Room room, Func<IChessRulesEngine> engine
         switch (action.Kind)
         {
             case GameActionKind.Move:
+                if (action.Slots is { } rerollSlots)
+                    SelectCardsForReroll(rerollSlots);
                 MakeMove(action.From!.Value, action.To!.Value, action.PromoteTo, now);
                 break;
             case GameActionKind.SelectReroll:
-                SelectCardsForReroll(action.Cards ?? throw new InvalidOperationException("A reroll selection needs a list of cards."));
+                SelectCardsForReroll(action.Slots ?? throw new InvalidOperationException("A reroll selection needs a list of cards."));
                 break;
             case GameActionKind.CastSpell:
                 CastSpell(action.Spell!.Value, action.Target!.Value);
@@ -56,8 +58,7 @@ public sealed class ArcaneChessSession(Room room, Func<IChessRulesEngine> engine
 
     public void CastSpell(SpellRank spell, SpellTarget target) => StartedGame.CastSpell(spell, target);
 
-    public void SelectCardsForReroll(IReadOnlyList<CardChess.CardRank> cards) =>
-        StartedGame.SelectCardsForReroll(cards);
+    public void SelectCardsForReroll(IReadOnlyList<int> slots) => StartedGame.SelectCardsForReroll(slots);
 
     protected override IReadOnlyList<ChessMove> AvailableMoves => StartedGame.AvailableMoves;
 
@@ -74,8 +75,7 @@ public sealed class ArcaneChessSession(Room room, Func<IChessRulesEngine> engine
             RankHandShownTo(viewer, Side.Black),
             SeesRankHandOf(viewer, Side.White) ? [.. game.PendingRerollOf(Side.White)] : [],
             SeesRankHandOf(viewer, Side.Black) ? [.. game.PendingRerollOf(Side.Black)] : [],
-            game.EmergencyMoveAvailable,
-            game.HandHasNoPlayableCard,
+            game.FreeMove,
             game.HpOf(Side.White),
             game.HpOf(Side.Black));
     }
@@ -94,7 +94,7 @@ public sealed class ArcaneChessSession(Room room, Func<IChessRulesEngine> engine
             game.HasCastSpellThisTurn(game.SideToMove));
     }
 
-    private IReadOnlyList<CardChess.CardRank> RankHandShownTo(Side? viewer, Side owner) =>
+    private IReadOnlyList<PieceKind> RankHandShownTo(Side? viewer, Side owner) =>
         SeesRankHandOf(viewer, owner) ? [.. StartedGame.HandOf(owner)] : [];
 
     private bool SeesSpellHandOf(Side? viewer, Side owner) => StartedGame.IsGameOver || viewer == owner;

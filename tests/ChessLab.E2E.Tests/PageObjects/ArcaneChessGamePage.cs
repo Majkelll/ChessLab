@@ -39,12 +39,7 @@ public sealed class ArcaneChessGamePage(IPage page)
     public ILocator SpellError => Page.GetByTestId("spell-error");
     public ILocator CastSpellButton => Page.GetByTestId("cast-spell-btn");
 
-    public async Task<IReadOnlyList<CardRank>> GetHandCardRanksAsync()
-    {
-        var testIds = await MyHand.Locator("[data-testid^='hand-card-']")
-            .EvaluateAllAsync<string[]>("els => els.map(e => e.getAttribute('data-testid'))");
-        return testIds.Select(id => Enum.Parse<CardRank>(id["hand-card-".Length..])).ToArray();
-    }
+    public Task<int> HandCardCountAsync() => MyHand.Locator("[data-testid^='hand-card-']").CountAsync();
 
     public async Task<IReadOnlyList<SpellRank>> GetSpellHandRanksAsync()
     {

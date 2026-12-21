@@ -7,7 +7,7 @@ Chess variants you play in the browser, against a friend or a bot. Blazor WebAss
 | Mode | The twist |
 | --- | --- |
 | Hand and Brain | The Brain names a piece type, the Hand has to move one of that kind. |
-| Card Chess | You draw a card and it decides which piece you may move. |
+| Card Chess | You may only move a piece kind you hold a card for. Five public cards, three hearts, no draws. |
 | Arcane Chess | Card Chess plus a hand of spells paid for with mana. |
 | Bidding Chess | No turns. Both sides bid in secret and the higher bid moves. |
 | Progressive Chess | White plays one move, Black two, White three, and so on. |

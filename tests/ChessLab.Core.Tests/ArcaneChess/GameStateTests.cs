@@ -19,9 +19,12 @@ public class GameStateTests
     private static IReadOnlyList<SpellRank> SpellOrder(params SpellRank[] first) =>
         [.. first, .. SpellRankExtensions.All.Where(s => !first.Contains(s))];
 
+    private static readonly PieceKind[] RookHand =
+        [PieceKind.Rook, PieceKind.Rook, PieceKind.Rook, PieceKind.Rook, PieceKind.Rook];
+
     private static (ArcaneGameState State, FakeChessRulesEngine Engine, CardChessGameState Inner) NewFakeGame(
         IReadOnlyList<SpellRank>? whiteSpells = null, IReadOnlyList<SpellRank>? blackSpells = null,
-        IReadOnlyList<ChessMove>? initialMoves = null, bool initialInCheck = false)
+        IReadOnlyList<ChessMove>? initialMoves = null, bool initialInCheck = false, SameCardDealer? dealer = null)
     {
         var engine = new FakeChessRulesEngine
         {
@@ -31,7 +34,7 @@ public class GameStateTests
             AlwaysHasLegalMove = true,
         };
         var inner = new CardChessGameState(engine, new Clock(TimeSpan.FromMinutes(10), TimeSpan.Zero),
-            new Deck(Deck.AllRanks), new Deck(Deck.AllRanks));
+            dealer ?? new SameCardDealer(PieceKind.Rook), RookHand, RookHand);
         var state = new ArcaneGameState(inner,
             new SpellDeck(whiteSpells ?? SpellRankExtensions.All),
             new SpellDeck(blackSpells ?? SpellRankExtensions.All));
@@ -224,19 +227,20 @@ public class GameStateTests
     }
 
     [Fact]
-    public void Feint_ClearsOpponentsPendingRerollBeforeItResolves()
+    public void Feint_StopsTheOpponentFromRerollingWithTheirNextMove()
     {
         var (state, engine, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.Feint));
-        PlayThenOffer(state, engine, Dummy, [Dummy]);
 
-        var blackCard = state.HandOf(Side.Black)[0];
-        state.SelectCardsForReroll([blackCard]);
-        Assert.NotEmpty(state.PendingRerollOf(Side.Black));
-
-        PlayThenOffer(state, engine, Dummy, [Dummy]);
         state.CastSpell(SpellRank.Feint, default);
+        PlayThenOffer(state, engine, Dummy, [Dummy]);
 
-        Assert.Empty(state.PendingRerollOf(Side.Black));
+        var error = Assert.Throws<InvalidOperationException>(() => state.SelectCardsForReroll([0]));
+        Assert.Equal("A Feint stops you from rerolling cards this turn.", error.Message);
+
+        PlayThenOffer(state, engine, Dummy, [Dummy]);
+        PlayThenOffer(state, engine, Dummy, [Dummy]);
+        state.SelectCardsForReroll([0]);
+        Assert.Equal([0], state.PendingRerollOf(Side.Black));
     }
 
     [Fact]
@@ -281,36 +285,47 @@ public class GameStateTests
     }
 
     [Fact]
-    public void DeepBreath_RefundsHpWhenThisTurnsMoveIsAnEmergencyMove()
+    public void DeepBreath_GivesBackTheHeartLostAtTheStartOfThisTurn()
     {
         var rescueMove = Move("e1", "f2", PieceKind.King);
         var (state, _, _) = NewFakeGame(
             whiteSpells: SpellOrder(SpellRank.DeepBreath), initialMoves: [rescueMove], initialInCheck: true);
+        Assert.True(state.FreeMove);
+        Assert.Equal(CardChessGameState.StartingHp - 1, state.HpOf(Side.White));
 
         state.CastSpell(SpellRank.DeepBreath, default);
-        state.MakeMove(rescueMove.From, rescueMove.To, null, TimeSpan.Zero);
 
         Assert.Equal(CardChessGameState.StartingHp, state.HpOf(Side.White));
     }
 
     [Fact]
-    public void SnapSwap_ReplacesOneRankCardImmediately()
+    public void DeepBreath_OnATurnThatCostNoHeart_IsRejected()
     {
-        var (state, _, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.SnapSwap));
-        var cardToReplace = state.HandOf(Side.White)[0];
+        var (state, _, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.DeepBreath));
 
-        state.CastSpell(SpellRank.SnapSwap, new SpellTarget(HandCard: cardToReplace));
-
-        Assert.DoesNotContain(cardToReplace, state.HandOf(Side.White));
-        Assert.Equal(CardChessGameState.HandSize, state.HandOf(Side.White).Count);
+        Assert.Throws<InvalidOperationException>(() => state.CastSpell(SpellRank.DeepBreath, default));
     }
 
     [Fact]
-    public void Reshuffle_ReplacesOneOfOpponentsRankCards()
+    public void SnapSwap_ReplacesTheCardInTheChosenSlotImmediately()
     {
-        var (state, engine, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.Reshuffle));
+        var dealer = new SameCardDealer(PieceKind.Rook);
+        var (state, _, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.SnapSwap), dealer: dealer);
+        dealer.Card = PieceKind.Queen;
+
+        state.CastSpell(SpellRank.SnapSwap, new SpellTarget(HandSlot: 2));
+
+        Assert.Equal([PieceKind.Rook, PieceKind.Rook, PieceKind.Queen, PieceKind.Rook, PieceKind.Rook], state.HandOf(Side.White));
+    }
+
+    [Fact]
+    public void Reshuffle_ReplacesOneOfOpponentsCards()
+    {
+        var dealer = new SameCardDealer(PieceKind.Rook);
+        var (state, engine, _) = NewFakeGame(whiteSpells: SpellOrder(SpellRank.Reshuffle), dealer: dealer);
         AdvanceMana(state, engine, Side.White, 2);
         var opponentHandBefore = state.HandOf(Side.Black).ToArray();
+        dealer.Card = PieceKind.Queen;
 
         state.CastSpell(SpellRank.Reshuffle, default);
 

@@ -31,9 +31,9 @@ public class GameSeedTests
     [Theory]
     [InlineData(GameKind.CardChess)]
     [InlineData(GameKind.ArcaneChess)]
-    public void DifferentSeeds_DealDifferentDecks(GameKind kind)
+    public void DifferentSeeds_DrawDifferentCards(GameKind kind)
     {
-        var deals = Enumerable.Range(0, 10).Select(seed => DealtCards(StartedSession(kind, seed))).ToArray();
+        var deals = Enumerable.Range(0, 10).Select(seed => CardsAfterOpening(StartedSession(kind, seed))).ToArray();
 
         Assert.True(deals.Distinct().Count() > 1);
     }
@@ -43,7 +43,7 @@ public class GameSeedTests
     [InlineData(GameKind.ArcaneChess)]
     public void UnseededGames_Differ(GameKind kind)
     {
-        var deals = Enumerable.Range(0, 10).Select(_ => DealtCards(StartedSession(kind, null))).ToArray();
+        var deals = Enumerable.Range(0, 10).Select(_ => CardsAfterOpening(StartedSession(kind, null))).ToArray();
 
         Assert.True(deals.Distinct().Count() > 1);
     }
@@ -62,6 +62,12 @@ public class GameSeedTests
 
         Assert.Equal(draws[0], draws[1]);
         Assert.NotEqual(draws[0], draws[2]);
+    }
+
+    private static string CardsAfterOpening(IRoomSession session)
+    {
+        PlayFirstMoves(session, 6);
+        return DealtCards(session);
     }
 
     private static void PlayFirstMoves(IRoomSession session, int plies)

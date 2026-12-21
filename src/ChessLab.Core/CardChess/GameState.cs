@@ -9,30 +9,33 @@ public sealed class GameState : IGameEngineState<GameState>
     public const int HandSize = 5;
     public const int MaxRerollSelection = 2;
 
+    public static IReadOnlyList<PieceKind> StartingHand { get; } =
+        [PieceKind.Pawn, PieceKind.Pawn, PieceKind.Pawn, PieceKind.Knight, PieceKind.Knight];
+
+    private static readonly PieceKind[] AllKinds = Enum.GetValues<PieceKind>();
+
     private readonly IChessRulesEngine engine;
-    private readonly Dictionary<Side, Deck> decks;
-    private readonly Dictionary<Side, List<CardRank>> hands;
+    private readonly Dictionary<Side, List<PieceKind>> hands;
     private readonly Dictionary<Side, int> hp;
-    private readonly Dictionary<Side, List<CardRank>> pendingRerolls;
+    private readonly Dictionary<Side, List<int>> pendingRerolls;
     private readonly List<ChessMove> moveHistory = [];
+    private ICardDealer dealer;
     private GameEndResult? forcedResult;
 
     public Clock Clock { get; }
     public IReadOnlyList<ChessMove> MoveHistory => moveHistory;
     public IReadOnlyList<ChessMove> AvailableMoves { get; private set; } = [];
 
-    public bool EmergencyMoveAvailable { get; private set; }
-
-    public bool HandHasNoPlayableCard { get; private set; }
+    public bool FreeMove { get; private set; }
 
     public Side SideToMove => engine.SideToMove;
-    public GameEndResult? EndResult => engine.EndResult ?? forcedResult;
+    public GameEndResult? EndResult => forcedResult ?? DecisiveEngineResult();
     public bool IsGameOver => EndResult is not null;
 
     public int HpOf(Side side) => hp[side];
-    public IReadOnlyList<CardRank> HandOf(Side side) => hands[side];
+    public IReadOnlyList<PieceKind> HandOf(Side side) => hands[side];
 
-    public IReadOnlyList<CardRank> PendingRerollOf(Side side) => pendingRerolls[side];
+    public IReadOnlyList<int> PendingRerollOf(Side side) => pendingRerolls[side];
 
     public string ToFen() => engine.ToFen();
 
@@ -42,112 +45,90 @@ public sealed class GameState : IGameEngineState<GameState>
 
     public IReadOnlyList<Side> SidesOnTheClock => [SideToMove];
 
-    public GameState(IChessRulesEngine engine, Clock clock, Deck whiteDeck, Deck blackDeck)
+    public GameState(IChessRulesEngine engine, Clock clock, ICardDealer dealer,
+        IReadOnlyList<PieceKind>? whiteHand = null, IReadOnlyList<PieceKind>? blackHand = null)
     {
         this.engine = engine;
+        this.dealer = dealer;
         Clock = clock;
-        decks = new Dictionary<Side, Deck> { [Side.White] = whiteDeck, [Side.Black] = blackDeck };
         hp = new Dictionary<Side, int> { [Side.White] = StartingHp, [Side.Black] = StartingHp };
-        hands = new Dictionary<Side, List<CardRank>>
+        hands = new Dictionary<Side, List<PieceKind>>
         {
-            [Side.White] = DealHand(Side.White, whiteDeck),
-            [Side.Black] = DealHand(Side.Black, blackDeck),
+            [Side.White] = [.. ValidHand(whiteHand ?? StartingHand)],
+            [Side.Black] = [.. ValidHand(blackHand ?? StartingHand)],
         };
-        pendingRerolls = new Dictionary<Side, List<CardRank>> { [Side.White] = [], [Side.Black] = [] };
+        pendingRerolls = new Dictionary<Side, List<int>> { [Side.White] = [], [Side.Black] = [] };
 
-        RefreshAvailableMoves();
+        ReplaceCardsOfLostPieces();
+        BeginTurn();
     }
 
     private GameState(GameState source)
     {
         engine = source.engine.Clone();
+        dealer = source.dealer.Clone();
         Clock = source.Clock.Clone();
-        decks = source.decks.ToDictionary(entry => entry.Key, entry => entry.Value.Clone());
         hands = source.hands.ToDictionary(entry => entry.Key, entry => entry.Value.ToList());
         hp = new Dictionary<Side, int>(source.hp);
         pendingRerolls = source.pendingRerolls.ToDictionary(entry => entry.Key, entry => entry.Value.ToList());
         moveHistory.AddRange(source.moveHistory);
         forcedResult = source.forcedResult;
         AvailableMoves = source.AvailableMoves;
-        EmergencyMoveAvailable = source.EmergencyMoveAvailable;
-        HandHasNoPlayableCard = source.HandHasNoPlayableCard;
+        FreeMove = source.FreeMove;
     }
 
     public GameState Clone() => new(this);
 
     public void Reseed(int seed)
     {
-        decks[Side.White].Reseed(GameRandom.For(seed, GameRandom.WhiteCards));
-        decks[Side.Black].Reseed(GameRandom.For(seed, GameRandom.BlackCards));
-
-        foreach (var side in (Side[])[Side.White, Side.Black])
-        {
-            hands[side] = DealHand(side, decks[side]);
-            pendingRerolls[side].Clear();
-        }
-
+        dealer = RandomCardDealer.For(seed);
+        pendingRerolls[Side.White].Clear();
+        pendingRerolls[Side.Black].Clear();
         RefreshAvailableMoves();
     }
 
     public static GameState Deal(IChessRulesEngine engine, Clock clock, int? seed = null) =>
-        new(engine, clock,
-            Deck.Shuffled(GameRandom.For(seed, GameRandom.WhiteCards)),
-            Deck.Shuffled(GameRandom.For(seed, GameRandom.BlackCards)));
+        new(engine, clock, RandomCardDealer.For(seed));
 
-    private IReadOnlyList<ChessMove> LegalMovesFor(CardRank card) => engine.LegalMoves(card.ToPieceKind());
+    private static IReadOnlyList<PieceKind> ValidHand(IReadOnlyList<PieceKind> hand) =>
+        hand.Count == HandSize
+            ? hand
+            : throw new ArgumentException($"A hand holds exactly {HandSize} cards.", nameof(hand));
 
-    private List<CardRank> DealHand(Side side, Deck deck)
-    {
-        var hand = new List<CardRank>();
-        for (var i = 0; i < HandSize; i++)
-            hand.Add(DrawPlayable(side, deck, hand));
-
-        return hand;
-    }
-
-    private CardRank DrawPlayable(Side side, Deck deck, IReadOnlyCollection<CardRank> currentHand) =>
-        deck.Draw(
-            card => engine.HasLegalMove(side, card.ToPieceKind()) && !currentHand.Contains(card),
-            card => !currentHand.Contains(card),
-            card => engine.HasLegalMove(side, card.ToPieceKind()));
-
-    private CardRank DrawRerollReplacement(Side side, CardRank rerolled)
-    {
-        var first = DrawPlayable(side, decks[side], hands[side]);
-        if (first.ToPieceKind() != rerolled.ToPieceKind())
-            return first;
-
-        var second = DrawPlayable(side, decks[side], hands[side]);
-        return second.ToPieceKind() != rerolled.ToPieceKind() ? second : first;
-    }
-
-    private void ReplaceCardsOfLostPieces(Side side)
+    public IReadOnlyList<PieceKind> KindsOnBoard(Side side)
     {
         var fen = engine.ToFen();
-        var hand = hands[side];
-        for (var i = 0; i < hand.Count; i++)
-        {
-            var card = hand[i];
-            if (FenBoard.HasPiece(fen, side, card.ToPieceKind()))
-                continue;
+        return [.. AllKinds.Where(kind => FenBoard.HasPiece(fen, side, kind))];
+    }
 
-            hand[i] = DrawPlayable(side, decks[side], hand);
-            pendingRerolls[side].Remove(card);
+    private PieceKind DrawCard(Side side) => dealer.Draw(side, KindsOnBoard(side));
+
+    private void ReplaceCardsOfLostPieces()
+    {
+        foreach (var side in (Side[])[Side.White, Side.Black])
+        {
+            var onBoard = KindsOnBoard(side);
+            var hand = hands[side];
+            for (var slot = 0; slot < hand.Count; slot++)
+            {
+                if (onBoard.Contains(hand[slot]))
+                    continue;
+
+                hand[slot] = dealer.Draw(side, onBoard);
+                pendingRerolls[side].Remove(slot);
+            }
         }
     }
 
     public void AdjustHp(Side side, int delta) => hp[side] = Math.Clamp(hp[side] + delta, 0, StartingHp);
 
-    public void ClearPendingReroll(Side side) => pendingRerolls[side].Clear();
-
-    public void ReplaceHandCardNow(Side side, CardRank card)
+    public void ReplaceHandCardNow(Side side, int slot)
     {
-        var index = hands[side].IndexOf(card);
-        if (index < 0)
-            throw new ArgumentException($"{card} is not currently in {side}'s hand.", nameof(card));
+        if (slot < 0 || slot >= hands[side].Count)
+            throw new ArgumentException($"There is no card in slot {slot}.", nameof(slot));
 
-        hands[side][index] = DrawRerollReplacement(side, card);
-        pendingRerolls[side].Remove(card);
+        hands[side][slot] = DrawCard(side);
+        pendingRerolls[side].Remove(slot);
         if (side == SideToMove)
             RefreshAvailableMoves();
     }
@@ -155,70 +136,55 @@ public sealed class GameState : IGameEngineState<GameState>
     public void ApplyExternalFenEdit(Func<string, string> edit)
     {
         var previousFen = engine.ToFen();
+        var previousMover = engine.SideToMove;
         engine.LoadPosition(edit(previousFen));
 
-        if (engine.IsInCheck(engine.SideToMove))
+        if (engine.IsInCheck(previousMover) && engine.SideToMove == previousMover)
         {
             engine.LoadPosition(previousFen);
             throw new InvalidOperationException("This would leave your own king in check.");
         }
 
-        RefreshAvailableMoves();
+        ReplaceCardsOfLostPieces();
+
+        if (engine.SideToMove != previousMover)
+            BeginTurn();
+        else
+            RefreshAvailableMoves();
     }
 
-    public void SelectCardsForReroll(IReadOnlyList<CardRank> cards)
+    public void SelectCardsForReroll(IReadOnlyList<int> slots)
     {
         EnsureNotOver();
 
         var side = SideToMove;
 
-        if (cards.Count > MaxRerollSelection)
-            throw new ArgumentException($"Can only mark up to {MaxRerollSelection} cards for reroll.", nameof(cards));
+        if (slots.Count > MaxRerollSelection)
+            throw new ArgumentException($"Can only mark up to {MaxRerollSelection} cards for reroll.", nameof(slots));
 
-        if (cards.Distinct().Count() != cards.Count)
-            throw new ArgumentException("Cannot mark the same card twice.", nameof(cards));
+        if (slots.Distinct().Count() != slots.Count)
+            throw new ArgumentException("Cannot mark the same card twice.", nameof(slots));
 
-        if (cards.Any(card => !hands[side].Contains(card)))
-            throw new ArgumentException("Can only mark cards that are currently in hand.", nameof(cards));
+        if (slots.Any(slot => slot < 0 || slot >= hands[side].Count))
+            throw new ArgumentException("Can only mark cards that are currently in hand.", nameof(slots));
 
-        pendingRerolls[side] = [.. cards];
-        ComputeAvailableMoves();
+        pendingRerolls[side] = [.. slots.Order()];
+        RefreshAvailableMoves();
     }
 
-    private IEnumerable<CardRank> PlayableHandOf(Side side) => hands[side].Except(pendingRerolls[side]);
+    private bool IsMarked(Side side, int slot) => pendingRerolls[side].Contains(slot);
 
-    private void ApplyPendingReroll(Side side)
+    private IEnumerable<PieceKind> PlayableKindsOf(Side side) =>
+        hands[side].Where((_, slot) => !IsMarked(side, slot));
+
+    private void BeginTurn()
     {
-        var pending = pendingRerolls[side];
-        if (pending.Count == 0)
-            return;
-
-        foreach (var card in pending)
-        {
-            var index = hands[side].IndexOf(card);
-            if (index >= 0)
-                hands[side][index] = DrawRerollReplacement(side, card);
-        }
-
-        pending.Clear();
+        FreeMove = false;
+        RefreshAvailableMoves();
     }
 
     private void RefreshAvailableMoves()
     {
-        if (!IsGameOver)
-        {
-            ApplyPendingReroll(SideToMove);
-            ReplaceCardsOfLostPieces(SideToMove);
-        }
-
-        ComputeAvailableMoves();
-    }
-
-    private void ComputeAvailableMoves()
-    {
-        EmergencyMoveAvailable = false;
-        HandHasNoPlayableCard = false;
-
         if (IsGameOver)
         {
             AvailableMoves = [];
@@ -226,48 +192,48 @@ public sealed class GameState : IGameEngineState<GameState>
         }
 
         var mover = SideToMove;
+        var everyMove = engine.LegalMoves();
+        var legal = everyMove.Where(m => m.CapturedPiece != PieceKind.King).ToArray();
 
-        var allLegal = engine.LegalMoves();
-
-        var moves = PlayableHandOf(mover).SelectMany(LegalMovesFor).Distinct()
-            .Where(m => m.CapturedPiece != PieceKind.King).ToArray();
-
-        if (moves.Length > 0)
+        if (legal.Length == 0)
         {
-            AvailableMoves = moves;
-            return;
-        }
-
-        if (pendingRerolls[mover].Any(card => LegalMovesFor(card).Any(m => m.CapturedPiece != PieceKind.King)))
-        {
+            forcedResult = NoMoveResult(mover, canTakeTheKing: everyMove.Count > 0);
             AvailableMoves = [];
             return;
         }
 
-        HandHasNoPlayableCard = true;
-
-        if (engine.IsInCheck(mover))
+        if (FreeMove)
         {
-            if (hp[mover] <= 0)
-            {
-                forcedResult = new GameEndResult(GameEndReason.HpDepleted, Opponent(mover));
-                AvailableMoves = [];
-                return;
-            }
-
-            EmergencyMoveAvailable = true;
+            AvailableMoves = legal;
+            return;
         }
 
-        var nonKingCaptureMoves = allLegal.Where(m => m.CapturedPiece != PieceKind.King).ToArray();
-
-        if (nonKingCaptureMoves.Length == 0 && allLegal.Count > 0)
+        if (legal.Any(m => hands[mover].Contains(m.Piece)))
         {
-            forcedResult = new GameEndResult(GameEndReason.Checkmate, mover);
+            var playable = PlayableKindsOf(mover).ToHashSet();
+            AvailableMoves = [.. legal.Where(m => playable.Contains(m.Piece))];
+            return;
+        }
+
+        hp[mover]--;
+        if (hp[mover] <= 0)
+        {
+            forcedResult = new GameEndResult(GameEndReason.HpDepleted, mover.Opposite());
             AvailableMoves = [];
             return;
         }
 
-        AvailableMoves = nonKingCaptureMoves;
+        FreeMove = true;
+        AvailableMoves = legal;
+    }
+
+    private GameEndResult NoMoveResult(Side mover, bool canTakeTheKing)
+    {
+        if (canTakeTheKing)
+            return new GameEndResult(GameEndReason.Checkmate, mover);
+
+        var reason = engine.IsInCheck(mover) ? GameEndReason.Checkmate : GameEndReason.Stalemate;
+        return new GameEndResult(reason, mover.Opposite());
     }
 
     public ChessMove MakeMove(Square from, Square to, PieceKind? promoteTo, TimeSpan elapsed)
@@ -290,31 +256,38 @@ public sealed class GameState : IGameEngineState<GameState>
             throw new InvalidOperationException($"{from}-{to} is not a legal move right now.");
 
         var applied = match.Value;
-        var usedCardIndex = hands[mover].FindIndex(card => !pendingRerolls[mover].Contains(card) &&
-            LegalMovesFor(card).Any(m => m.From == from && m.To == to && m.PromoteTo == promoteTo));
-        var costsHp = usedCardIndex < 0 && EmergencyMoveAvailable;
+        var usedSlot = FreeMove ? -1 : PlayedSlot(mover, applied.Piece);
 
         engine.ApplyMove(applied);
         moveHistory.Add(applied);
 
-        if (usedCardIndex >= 0)
-        {
-            var usedCard = hands[mover][usedCardIndex];
-            hands[mover].RemoveAt(usedCardIndex);
-            hands[mover].Add(DrawPlayable(mover, decks[mover], hands[mover]));
-        }
-        else if (costsHp)
-        {
-            hp[mover]--;
-        }
+        if (usedSlot >= 0)
+            hands[mover][usedSlot] = DrawCard(mover);
+
+        foreach (var slot in pendingRerolls[mover])
+            hands[mover][slot] = DrawCard(mover);
+
+        pendingRerolls[mover].Clear();
+        ReplaceCardsOfLostPieces();
 
         Clock.Deduct(mover, elapsed);
-        if (!engine.EndResult.HasValue)
+        if (!IsGameOver)
             Clock.ApplyIncrement(mover);
 
-        RefreshAvailableMoves();
+        BeginTurn();
 
         return applied;
+    }
+
+    private int PlayedSlot(Side side, PieceKind kind)
+    {
+        for (var slot = 0; slot < hands[side].Count; slot++)
+        {
+            if (hands[side][slot] == kind && !IsMarked(side, slot))
+                return slot;
+        }
+
+        throw new InvalidOperationException($"No unmarked {kind} card in hand.");
     }
 
     public void Resign(Side side)
@@ -338,7 +311,10 @@ public sealed class GameState : IGameEngineState<GameState>
             engine.DeclareTimeout(SideToMove);
     }
 
-    private static Side Opponent(Side side) => side == Side.White ? Side.Black : Side.White;
+    private GameEndResult? DecisiveEngineResult() =>
+        engine.EndResult is { Reason: GameEndReason.Stalemate } stalemate
+            ? stalemate with { Winner = engine.SideToMove.Opposite() }
+            : engine.EndResult;
 
     private void EnsureNotOver()
     {

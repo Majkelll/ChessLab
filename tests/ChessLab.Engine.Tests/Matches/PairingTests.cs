@@ -29,7 +29,7 @@ public class PairingTests
     }
 
     [Fact]
-    public async Task CardChessPairsWithDifferentSeeds_DealDifferentDecks()
+    public async Task CardChessPairsWithDifferentSeeds_DrawDifferentCards()
     {
         var hands = new List<string>();
         for (var index = 0; index < 6; index++)
@@ -38,7 +38,7 @@ public class PairingTests
             var settings = new MatchSettings(GameKind.CardChess, Recording("candidate", requests),
                 FakePlayer.First(), [PositionLine.Start()], Pairs: 6, Concurrency: 1);
             await MatchRunner.PlayPairAsync(settings, index, CancellationToken.None);
-            hands.Add(string.Join(',', requests[0].State.CardChess!.WhiteHand));
+            hands.Add(string.Join('|', requests.Select(request => string.Join(',', request.State.CardChess!.WhiteHand))));
         }
 
         Assert.True(hands.Distinct().Count() > 1);

@@ -1,4 +1,3 @@
-using ChessLab.Core.CardChess;
 using ChessLab.Core.Chess;
 using ChessLab.Core.Contracts;
 using ChessLab.Core.Games;
@@ -8,7 +7,7 @@ namespace ChessLab.Core.Rooms;
 
 public sealed class CardChessSession(Room room, Func<IChessRulesEngine> engineFactory) : RoomSession<GameState>(room)
 {
-    public CardChessSession(Room room) : this(room, static () => new GeraChessRulesEngine())
+    public CardChessSession(Room room) : this(room, static () => GeraChessRulesEngine.WithoutDrawRules())
     {
     }
 
@@ -29,10 +28,12 @@ public sealed class CardChessSession(Room room, Func<IChessRulesEngine> engineFa
         switch (action.Kind)
         {
             case GameActionKind.Move:
+                if (action.Slots is { } rerollSlots)
+                    SelectCardsForReroll(rerollSlots);
                 MakeMove(action.From!.Value, action.To!.Value, action.PromoteTo, now);
                 break;
             case GameActionKind.SelectReroll:
-                SelectCardsForReroll(action.Cards ?? throw new InvalidOperationException("A reroll selection needs a list of cards."));
+                SelectCardsForReroll(action.Slots ?? throw new InvalidOperationException("A reroll selection needs a list of cards."));
                 break;
             default:
                 throw new InvalidOperationException($"{action.Kind} is not an action in Card Chess.");
@@ -46,7 +47,7 @@ public sealed class CardChessSession(Room room, Func<IChessRulesEngine> engineFa
         return move;
     }
 
-    public void SelectCardsForReroll(IReadOnlyList<CardRank> cards) => StartedGame.SelectCardsForReroll(cards);
+    public void SelectCardsForReroll(IReadOnlyList<int> slots) => StartedGame.SelectCardsForReroll(slots);
 
     protected override IReadOnlyList<ChessMove> AvailableMoves => StartedGame.AvailableMoves;
 
@@ -62,8 +63,7 @@ public sealed class CardChessSession(Room room, Func<IChessRulesEngine> engineFa
                 [.. game.HandOf(Side.Black)],
                 [.. game.PendingRerollOf(Side.White)],
                 [.. game.PendingRerollOf(Side.Black)],
-                game.EmergencyMoveAvailable,
-                game.HandHasNoPlayableCard,
+                game.FreeMove,
                 game.HpOf(Side.White),
                 game.HpOf(Side.Black));
         }

@@ -120,7 +120,7 @@ public class EngineBotTests
         return state with
         {
             Arcane = state.Arcane! with { WhiteSpellHand = hand, WhiteMana = mana, SideToMoveHasCast = hasCast },
-            CardChess = state.CardChess! with { WhiteHp = hp, EmergencyMoveAvailable = emergency },
+            CardChess = state.CardChess! with { WhiteHp = hp, FreeMove = emergency },
         };
     }
 
@@ -201,6 +201,6 @@ public class EngineBotTests
         var casts = Enumerable.Range(0, 200).Select(_ => bot.ChooseSpell(state, Side.White)).OfType<(SpellRank Spell, SpellTarget Target)>().ToList();
 
         Assert.NotEmpty(casts);
-        Assert.All(casts, cast => Assert.Contains(cast.Target.HandCard!.Value, state.CardChess!.WhiteHand));
+        Assert.All(casts, cast => Assert.InRange(cast.Target.HandSlot!.Value, 0, state.CardChess!.WhiteHand.Count - 1));
     }
 }
