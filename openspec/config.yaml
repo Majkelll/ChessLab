@@ -55,8 +55,9 @@ context: |
   - tools/ChessLab.Arena: console app that measures bots with Core sessions as the referee. Games
     run in pairs (same opening, same seed, colours swapped); illegal actions, crashes and
     exceeding twice the per-action budget lose. Positions everywhere are action lines replayed
-    from the start: "seed=N w:e2e4 b:select=n w:bid=12 b:pick=q w:place=k@e1 ..."; for Card and
-    Arcane Chess the pair seed then reshuffles the decks and redeals the hands (GameState.Reseed).
+    from the start: "seed=N w:e2e4/0+3 b:select=n w:bid=12 b:pick=q w:place=k@e1 ..." (a move may
+    carry the hand slots it rerolls); for Card and Arcane Chess the pair seed then reseeds the card
+    draws and clears the marks, keeping the hands (GameState.Reseed).
     IEngineUnderTest is what a per-mode engine implements (apply, undo, hash, legal actions,
     evaluate, mirror, search); EngineRegistry maps each mode to its engine, today the
     CoreReferenceEngine that clones Core sessions.

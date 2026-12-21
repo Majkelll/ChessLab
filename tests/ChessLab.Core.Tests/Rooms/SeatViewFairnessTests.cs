@@ -14,10 +14,6 @@ public class SeatViewFairnessTests
     private static readonly SeatId Black = new(Side.Black, SeatRole.Player);
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly CardRank[] WhiteCards =
-        [CardRank.Two, CardRank.Three, CardRank.Four, CardRank.Five, CardRank.Six, CardRank.Seven,
-         CardRank.Eight, CardRank.Nine, CardRank.Ten, CardRank.Jack, CardRank.Queen, CardRank.King, CardRank.Ace];
-
     private static readonly SpellRank[] WhiteSpells = [SpellRank.Shield, SpellRank.FreezeSquare, SpellRank.Peek];
 
     private static Room BotWhiteAgainstHumanBlack(GameKind kind)
@@ -31,12 +27,12 @@ public class SeatViewFairnessTests
     private static string Serialized(GameStateEnvelopeDto state) =>
         JsonSerializer.Serialize(state, BotServiceJson.Options);
 
-    private static ArcaneChessSession ArcaneGameWithOpponentHands(SpellRank[] blackSpells, CardRank[] blackCards)
+    private static ArcaneChessSession ArcaneGameWithOpponentHands(SpellRank[] blackSpells, PieceKind[] blackCards)
     {
         var session = new ArcaneChessSession(BotWhiteAgainstHumanBlack(GameKind.ArcaneChess));
         session.StartWith(() => new ChessLab.Core.ArcaneChess.GameState(
-            new ChessLab.Core.CardChess.GameState(new GeraChessRulesEngine(), new Clock(TimeSpan.FromMinutes(10), TimeSpan.Zero),
-                new Deck(WhiteCards, new GameRandom(1)), new Deck(blackCards, new GameRandom(1))),
+            new ChessLab.Core.CardChess.GameState(GeraChessRulesEngine.WithoutDrawRules(),
+                new Clock(TimeSpan.FromMinutes(10), TimeSpan.Zero), RandomCardDealer.For(1), blackHand: blackCards),
             new SpellDeck(WhiteSpells, new GameRandom(1)), new SpellDeck(blackSpells, new GameRandom(1)), new GameRandom(1)), Start);
         return session;
     }
@@ -46,12 +42,10 @@ public class SeatViewFairnessTests
     {
         var first = ArcaneGameWithOpponentHands(
             [SpellRank.Peek, SpellRank.Jam, SpellRank.Shield],
-            [CardRank.Two, CardRank.Three, CardRank.Four, CardRank.Five, CardRank.Six,
-             CardRank.Seven, CardRank.Eight, CardRank.Nine, CardRank.Ten, CardRank.Jack, CardRank.Queen, CardRank.King, CardRank.Ace]);
+            [PieceKind.Pawn, PieceKind.Pawn, PieceKind.Pawn, PieceKind.Knight, PieceKind.Knight]);
         var second = ArcaneGameWithOpponentHands(
             [SpellRank.Dispel, SpellRank.Disarm, SpellRank.Restoration],
-            [CardRank.Ace, CardRank.King, CardRank.Queen, CardRank.Jack, CardRank.Ten,
-             CardRank.Nine, CardRank.Eight, CardRank.Seven, CardRank.Six, CardRank.Five, CardRank.Four, CardRank.Three, CardRank.Two]);
+            [PieceKind.Queen, PieceKind.Rook, PieceKind.Bishop, PieceKind.King, PieceKind.Pawn]);
 
         Assert.NotEqual(first.Game!.SpellHandOf(Side.Black), second.Game!.SpellHandOf(Side.Black));
         Assert.NotEqual(first.Game.HandOf(Side.Black), second.Game.HandOf(Side.Black));

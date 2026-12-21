@@ -44,19 +44,11 @@ public sealed class CardChessGamePage(IPage page)
 
     public Task<string> GetTurnStatusAsync() => TurnStatus.InnerTextAsync();
 
-    public async Task<IReadOnlyList<CardRank>> GetHandCardRanksAsync()
-    {
-        var testIds = await MyHand.Locator("[data-testid^='hand-card-']")
-            .EvaluateAllAsync<string[]>("els => els.map(e => e.getAttribute('data-testid'))");
-        return testIds.Select(id => Enum.Parse<CardRank>(id["hand-card-".Length..])).ToArray();
-    }
+    public Task<int> HandCardCountAsync() => MyHand.Locator("[data-testid^='hand-card-']").CountAsync();
 
-    public ILocator HandCard(CardRank card) => MyHand.GetByTestId($"hand-card-{card}");
+    public ILocator HandCard(int slot) => MyHand.GetByTestId($"hand-card-{slot}");
 
-    public Task ToggleRerollAsync(CardRank card) => HandCard(card).ClickAsync();
-
-    public async Task<bool> IsMarkedForRerollAsync(CardRank card) =>
-        await HandCard(card).GetAttributeAsync("data-marked-for-reroll") == "true";
+    public Task ToggleRerollAsync(int slot) => HandCard(slot).ClickAsync();
 
     public async Task MoveAsync(string from, string to)
     {

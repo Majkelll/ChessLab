@@ -9,17 +9,36 @@ public sealed class GeraChessRulesEngine : IChessRulesEngine
     private string? loadedFen;
     private IReadOnlyList<ChessMove>? cachedLegalMoves;
     private (string Fen, IReadOnlyList<ChessMove> Moves)? cachedOpponentProbe;
+    private readonly AutoEndgameRules drawRules;
 
-    public GeraChessRulesEngine() => board = new ChessBoard { AutoEndgameRules = AutoEndgameRules.All };
+    public GeraChessRulesEngine() : this(AutoEndgameRules.All)
+    {
+    }
 
-    private GeraChessRulesEngine(ChessBoard board) => this.board = board;
+    private GeraChessRulesEngine(AutoEndgameRules drawRules)
+    {
+        this.drawRules = drawRules;
+        board = new ChessBoard { AutoEndgameRules = drawRules };
+    }
 
-    public static GeraChessRulesEngine FromFen(string fen) =>
-        new(ChessBoard.LoadFromFen(fen, AutoEndgameRules.All)) { loadedFen = fen };
+    private GeraChessRulesEngine(ChessBoard board, AutoEndgameRules drawRules)
+    {
+        this.board = board;
+        this.drawRules = drawRules;
+    }
+
+    public static GeraChessRulesEngine WithoutDrawRules() => new(AutoEndgameRules.None);
+
+    public static GeraChessRulesEngine FromFen(string fen) => FromFen(fen, AutoEndgameRules.All);
+
+    public static GeraChessRulesEngine FromFenWithoutDrawRules(string fen) => FromFen(fen, AutoEndgameRules.None);
+
+    private static GeraChessRulesEngine FromFen(string fen, AutoEndgameRules drawRules) =>
+        new(ChessBoard.LoadFromFen(fen, drawRules), drawRules) { loadedFen = fen };
 
     public IChessRulesEngine Clone()
     {
-        var copy = loadedFen is null ? new GeraChessRulesEngine() : FromFen(loadedFen);
+        var copy = loadedFen is null ? new GeraChessRulesEngine(drawRules) : FromFen(loadedFen, drawRules);
         foreach (var step in historySinceLoad)
             step(copy);
 
@@ -56,7 +75,7 @@ public sealed class GeraChessRulesEngine : IChessRulesEngine
         var probeFen = WithSideToMove(board.ToFen(), side);
         if (cachedOpponentProbe is not { } cached || cached.Fen != probeFen)
         {
-            var probe = ChessBoard.LoadFromFen(probeFen, AutoEndgameRules.All);
+            var probe = ChessBoard.LoadFromFen(probeFen, drawRules);
             cached = (probeFen, InCanonicalOrder(probe.Moves()));
             cachedOpponentProbe = cached;
         }
@@ -116,7 +135,7 @@ public sealed class GeraChessRulesEngine : IChessRulesEngine
 
     public void LoadPosition(string fen)
     {
-        board = ChessBoard.LoadFromFen(fen, AutoEndgameRules.All);
+        board = ChessBoard.LoadFromFen(fen, drawRules);
         loadedFen = fen;
         historySinceLoad.Clear();
         InvalidateCaches();

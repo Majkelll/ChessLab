@@ -1,5 +1,4 @@
 using ChessLab.Core.ArcaneChess;
-using ChessLab.Core.CardChess;
 using ChessLab.Core.Chess;
 using ChessLab.Core.Contracts;
 using ChessLab.Core.Games;
@@ -34,7 +33,7 @@ public sealed class ArcaneChessBot(IChessEngine engine, int? seed = null) : IGam
         var mana = side == Side.White ? arcane.WhiteMana : arcane.BlackMana;
         var hp = side == Side.White ? cards.WhiteHp : cards.BlackHp;
 
-        if (cards.EmergencyMoveAvailable && Affordable(hand, mana, SpellRank.DeepBreath))
+        if (cards.FreeMove && Affordable(hand, mana, SpellRank.DeepBreath))
             return (SpellRank.DeepBreath, default);
 
         if (hp < ChessLab.Core.CardChess.GameState.StartingHp)
@@ -50,7 +49,7 @@ public sealed class ArcaneChessBot(IChessEngine engine, int? seed = null) : IGam
 
         var fen = state.PositionText;
         var opponent = side.Opposite();
-        var rankHand = side == Side.White ? cards.WhiteHand : cards.BlackHand;
+        var pieceHand = side == Side.White ? cards.WhiteHand : cards.BlackHand;
 
         foreach (var spell in hand.OrderBy(_ => random.Next()))
         {
@@ -60,7 +59,7 @@ public sealed class ArcaneChessBot(IChessEngine engine, int? seed = null) : IGam
             var target = spell switch
             {
                 SpellRank.Peek or SpellRank.Jam or SpellRank.Feint or SpellRank.Reshuffle => new SpellTarget(),
-                SpellRank.SnapSwap => RandomHandCard(rankHand),
+                SpellRank.SnapSwap => RandomHandSlot(pieceHand),
                 SpellRank.Shield => RandomSquareWhere(fen, c => IsOwn(c, side) && !IsKing(c)) is { } s ? new SpellTarget(Primary: s) : null,
                 SpellRank.FreezeSquare => RandomEmptySquare(fen) is { } s ? new SpellTarget(Primary: s) : null,
                 SpellRank.PinDown or SpellRank.Disarm =>
@@ -85,8 +84,8 @@ public sealed class ArcaneChessBot(IChessEngine engine, int? seed = null) : IGam
 
     private static bool IsKing(char piece) => char.ToLowerInvariant(piece) == 'k';
 
-    private SpellTarget? RandomHandCard(IReadOnlyList<CardRank> hand) =>
-        hand.Count == 0 ? null : new SpellTarget(HandCard: hand[random.Next(hand.Count)]);
+    private SpellTarget? RandomHandSlot(IReadOnlyList<PieceKind> hand) =>
+        hand.Count == 0 ? null : new SpellTarget(HandSlot: random.Next(hand.Count));
 
     private Square? RandomEmptySquare(string fen) =>
         PickRandom(AllSquares().Where(sq => FenBoard.PieceAt(fen, sq) is null));

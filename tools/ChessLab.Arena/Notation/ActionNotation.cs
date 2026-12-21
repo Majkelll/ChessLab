@@ -1,5 +1,4 @@
 using ChessLab.Core.ArcaneChess;
-using ChessLab.Core.CardChess;
 using ChessLab.Core.Chess;
 using ChessLab.Core.Games;
 using ChessLab.Core.Rooms;
@@ -36,9 +35,9 @@ public static class ActionNotation
 
     private static string Body(GameAction action) => action.Kind switch
     {
-        GameActionKind.Move => $"{action.From}{action.To}{PromotionLetter(action.PromoteTo)}",
+        GameActionKind.Move => $"{action.From}{action.To}{PromotionLetter(action.PromoteTo)}{RerollSuffix(action.Slots)}",
         GameActionKind.SelectPieceKind => $"select={PieceLetter(action.SelectedKind!.Value)}",
-        GameActionKind.SelectReroll => $"reroll={string.Join('+', action.Cards ?? [])}",
+        GameActionKind.SelectReroll => $"reroll={string.Join('+', action.Slots ?? [])}",
         GameActionKind.CastSpell => CastBody(action),
         GameActionKind.SubmitBid => $"bid={action.Amount}",
         GameActionKind.DraftPick => $"pick={PieceLetter(action.SelectedKind!.Value)}",
@@ -56,8 +55,8 @@ public static class ActionNotation
             body += $"@{primary}";
         if (target.Secondary is { } secondary)
             body += $"+{secondary}";
-        if (target.HandCard is { } card)
-            body += $"#{card}";
+        if (target.HandSlot is { } slot)
+            body += $"#{slot}";
 
         return body;
     }
@@ -72,7 +71,7 @@ public static class ActionNotation
                 _ when body.StartsWith("select=", StringComparison.Ordinal) =>
                     GameAction.SelectPieceKind(ParsePiece(body["select=".Length..])),
                 _ when body.StartsWith("reroll=", StringComparison.Ordinal) =>
-                    GameAction.SelectReroll(ParseCards(body["reroll=".Length..])),
+                    GameAction.SelectReroll(ParseSlots(body["reroll=".Length..])),
                 _ when body.StartsWith("cast=", StringComparison.Ordinal) => ParseCast(body["cast=".Length..]),
                 _ when body.StartsWith("bid=", StringComparison.Ordinal) =>
                     GameAction.SubmitBid(int.Parse(body["bid=".Length..])),
@@ -90,13 +89,24 @@ public static class ActionNotation
         }
     }
 
+    private static string RerollSuffix(IReadOnlyList<int>? slots) =>
+        slots is { Count: > 0 } ? $"/{string.Join('+', slots)}" : "";
+
     private static GameAction ParseMove(string body)
     {
+        IReadOnlyList<int>? rerollSlots = null;
+        var slash = body.IndexOf('/');
+        if (slash >= 0)
+        {
+            rerollSlots = ParseSlots(body[(slash + 1)..]);
+            body = body[..slash];
+        }
+
         if (body.Length is not (4 or 5))
-            throw new FormatException("a move is written as from and to squares, like e2e4 or e7e8q");
+            throw new FormatException("a move is written as from and to squares, like e2e4, e7e8q or e2e4/0+3");
 
         var promotion = body.Length == 5 ? ParsePiece(body[4..]) : (PieceKind?)null;
-        return GameAction.MovePiece(Square.Parse(body[..2]), Square.Parse(body[2..4]), promotion);
+        return GameAction.MovePiece(Square.Parse(body[..2]), Square.Parse(body[2..4]), promotion, rerollSlots);
     }
 
     private static GameAction ParsePlace(string body)
@@ -110,11 +120,11 @@ public static class ActionNotation
 
     private static GameAction ParseCast(string body)
     {
-        CardRank? card = null;
+        int? slot = null;
         var hash = body.IndexOf('#');
         if (hash >= 0)
         {
-            card = Enum.Parse<CardRank>(body[(hash + 1)..]);
+            slot = int.Parse(body[(hash + 1)..]);
             body = body[..hash];
         }
 
@@ -130,11 +140,11 @@ public static class ActionNotation
             body = body[..at];
         }
 
-        return GameAction.CastSpell(Enum.Parse<SpellRank>(body), new SpellTarget(primary, secondary, card));
+        return GameAction.CastSpell(Enum.Parse<SpellRank>(body), new SpellTarget(primary, secondary, slot));
     }
 
-    private static IReadOnlyList<CardRank> ParseCards(string body) =>
-        body.Length == 0 ? [] : [.. body.Split('+').Select(Enum.Parse<CardRank>)];
+    private static IReadOnlyList<int> ParseSlots(string body) =>
+        body.Length == 0 ? [] : [.. body.Split('+').Select(int.Parse)];
 
     private static char SideLetter(Side side) => side == Side.White ? 'w' : 'b';
 

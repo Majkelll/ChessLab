@@ -40,15 +40,15 @@ public sealed class CardChessTests(WebAppFixture app, PlaywrightFixture playwrig
         await Expect(white.HpWhite).ToHaveTextAsync("♥♥♥");
         await Expect(white.HpBlack).ToHaveTextAsync("♥♥♥");
         await Expect(white.ClockWhite).ToHaveTextAsync(new Regex(@"white \d{2}:\d{2}"));
-        Assert.Equal(5, (await white.GetHandCardRanksAsync()).Count);
+        Assert.Equal(5, await white.HandCardCountAsync());
 
-        var (whiteFrom, whiteTo) = await ComputeOpeningMoveAsync(white, isWhite: true);
+        var (whiteFrom, whiteTo) = OpeningMove(isWhite: true);
         await white.MoveAsync(whiteFrom, whiteTo);
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(1);
-        Assert.Equal(5, (await white.GetHandCardRanksAsync()).Count);
+        Assert.Equal(5, await white.HandCardCountAsync());
 
         await black.WaitForTurnTextAsync("black");
-        var (blackFrom, blackTo) = await ComputeOpeningMoveAsync(black, isWhite: false);
+        var (blackFrom, blackTo) = OpeningMove(isWhite: false);
         await black.MoveAsync(blackFrom, blackTo);
 
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(2, new() { Timeout = 20000 });
@@ -58,7 +58,7 @@ public sealed class CardChessTests(WebAppFixture app, PlaywrightFixture playwrig
     }
 
     [Fact]
-    public async Task Marking_cards_for_reroll_swaps_them_out_right_before_the_next_turn()
+    public async Task Marking_cards_for_reroll_swaps_them_out_with_the_move()
     {
         var game = await new CardChessRoomBuilder(playwright.Browser, app.BaseUrl)
             .WithHuman(Side.White, "Alice")
@@ -68,28 +68,20 @@ public sealed class CardChessTests(WebAppFixture app, PlaywrightFixture playwrig
         var white = game[Side.White];
         var black = game[Side.Black];
 
-        var handBefore = await white.GetHandCardRanksAsync();
-        var toReroll = handBefore.TakeLast(2).ToArray();
+        await white.ToggleRerollAsync(3);
+        await white.ToggleRerollAsync(4);
 
-        await white.ToggleRerollAsync(toReroll[0]);
-        await white.ToggleRerollAsync(toReroll[1]);
+        await Expect(white.HandCard(3)).ToHaveAttributeAsync("data-marked-for-reroll", "true");
+        await Expect(white.HandCard(4)).ToHaveAttributeAsync("data-marked-for-reroll", "true");
+        await Expect(black.OpponentHand.Locator("[data-marked-for-reroll='true']")).ToHaveCountAsync(2);
 
-        await Expect(white.HandCard(toReroll[0])).ToHaveAttributeAsync("data-marked-for-reroll", "true");
-        await Expect(white.HandCard(toReroll[1])).ToHaveAttributeAsync("data-marked-for-reroll", "true");
-
-        var (whiteFrom, whiteTo) = await ComputeOpeningMoveAsync(white, isWhite: true, toReroll);
+        var (whiteFrom, whiteTo) = OpeningMove(isWhite: true);
         await white.MoveAsync(whiteFrom, whiteTo);
-        Assert.Equal(5, (await white.GetHandCardRanksAsync()).Count);
 
         await black.WaitForTurnTextAsync("black", timeoutMs: 20000);
-        var (blackFrom, blackTo) = await ComputeOpeningMoveAsync(black, isWhite: false);
-        await black.MoveAsync(blackFrom, blackTo);
-
-        await white.WaitForTurnTextAsync("white", timeoutMs: 20000);
-        var handAfter = await white.GetHandCardRanksAsync();
-        Assert.Equal(5, handAfter.Count);
-        Assert.DoesNotContain(toReroll[0], handAfter);
-        Assert.DoesNotContain(toReroll[1], handAfter);
+        Assert.Equal(5, await white.HandCardCountAsync());
+        await Expect(white.HandCard(3)).ToHaveAttributeAsync("data-marked-for-reroll", "false");
+        await Expect(white.HandCard(4)).ToHaveAttributeAsync("data-marked-for-reroll", "false");
     }
 
     [Fact]
@@ -151,38 +143,12 @@ public sealed class CardChessTests(WebAppFixture app, PlaywrightFixture playwrig
         var white = game[Side.White];
 
         Assert.Equal(0, await white.MoveHistoryCountAsync());
-        var (from, to) = await ComputeOpeningMoveAsync(white, isWhite: true);
+        var (from, to) = OpeningMove(isWhite: true);
         await white.MoveAsync(from, to);
 
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(2, new() { Timeout = 30000 });
         await Expect(white.TurnStatus).ToContainTextAsync("white");
     }
 
-    private static async Task<(string From, string To)> ComputeOpeningMoveAsync(
-        CardChessGamePage page, bool isWhite, IReadOnlyCollection<CardRank>? markedCards = null)
-    {
-        var ranks = await page.GetHandCardRanksAsync();
-        var workable = ranks.First(r => r.ToPieceKind() is PieceKind.Pawn or PieceKind.Knight
-            && markedCards?.Contains(r) != true);
-        return OpeningMoveFor(workable, isWhite);
-    }
-
-    private static (string From, string To) OpeningMoveFor(CardRank card, bool isWhite)
-    {
-        var homeRank = isWhite ? "2" : "7";
-        var advancedRank = isWhite ? "4" : "5";
-        return card switch
-        {
-            CardRank.Two => ($"a{homeRank}", $"a{advancedRank}"),
-            CardRank.Three => ($"b{homeRank}", $"b{advancedRank}"),
-            CardRank.Four => ($"c{homeRank}", $"c{advancedRank}"),
-            CardRank.Five => ($"d{homeRank}", $"d{advancedRank}"),
-            CardRank.Six => ($"e{homeRank}", $"e{advancedRank}"),
-            CardRank.Seven => ($"f{homeRank}", $"f{advancedRank}"),
-            CardRank.Eight => ($"g{homeRank}", $"g{advancedRank}"),
-            CardRank.Nine => ($"h{homeRank}", $"h{advancedRank}"),
-            CardRank.Ten => isWhite ? ("b1", "c3") : ("b8", "c6"),
-            _ => throw new InvalidOperationException($"'{card}' can't have a legal move on the opening turn."),
-        };
-    }
+    private static (string From, string To) OpeningMove(bool isWhite) => isWhite ? ("e2", "e4") : ("e7", "e5");
 }

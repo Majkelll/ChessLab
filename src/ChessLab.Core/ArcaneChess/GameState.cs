@@ -1,4 +1,3 @@
-using ChessLab.Core.CardChess;
 using ChessLab.Core.Chess;
 using ChessLab.Core.Games;
 
@@ -16,22 +15,21 @@ public sealed class GameState : IGameEngineState<GameState>
     private readonly Dictionary<Side, bool> spellCastThisTurn;
     private readonly Dictionary<Side, bool> manaGainBlocked;
     private readonly Dictionary<Side, bool> peekActive;
-    private readonly Dictionary<Side, bool> deepBreathActive;
+    private readonly Dictionary<Side, bool> rerollBlocked;
     private readonly Dictionary<Side, bool> pendingExtraTurn;
     private readonly List<ArcaneEffect> activeEffects = [];
     private GameRandom random;
 
     public Clock Clock => inner.Clock;
     public IReadOnlyList<ChessMove> MoveHistory => inner.MoveHistory;
-    public bool EmergencyMoveAvailable => inner.EmergencyMoveAvailable;
-    public bool HandHasNoPlayableCard => inner.HandHasNoPlayableCard;
+    public bool FreeMove => inner.FreeMove;
     public Side SideToMove => inner.SideToMove;
     public GameEndResult? EndResult => inner.EndResult;
     public bool IsGameOver => inner.IsGameOver;
 
     public int HpOf(Side side) => inner.HpOf(side);
-    public IReadOnlyList<CardRank> HandOf(Side side) => inner.HandOf(side);
-    public IReadOnlyList<CardRank> PendingRerollOf(Side side) => inner.PendingRerollOf(side);
+    public IReadOnlyList<PieceKind> HandOf(Side side) => inner.HandOf(side);
+    public IReadOnlyList<int> PendingRerollOf(Side side) => inner.PendingRerollOf(side);
     public string ToFen() => inner.ToFen();
 
     public IReadOnlyList<string> MoveNotations => [.. MoveHistory.Select(move => move.San)];
@@ -63,7 +61,7 @@ public sealed class GameState : IGameEngineState<GameState>
         spellCastThisTurn = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
         manaGainBlocked = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
         peekActive = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
-        deepBreathActive = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
+        rerollBlocked = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
         pendingExtraTurn = new Dictionary<Side, bool> { [Side.White] = false, [Side.Black] = false };
 
         mana[inner.SideToMove] = 1;
@@ -79,7 +77,7 @@ public sealed class GameState : IGameEngineState<GameState>
         spellCastThisTurn = new Dictionary<Side, bool>(source.spellCastThisTurn);
         manaGainBlocked = new Dictionary<Side, bool>(source.manaGainBlocked);
         peekActive = new Dictionary<Side, bool>(source.peekActive);
-        deepBreathActive = new Dictionary<Side, bool>(source.deepBreathActive);
+        rerollBlocked = new Dictionary<Side, bool>(source.rerollBlocked);
         pendingExtraTurn = new Dictionary<Side, bool>(source.pendingExtraTurn);
         activeEffects.AddRange(source.activeEffects);
     }
@@ -136,18 +134,11 @@ public sealed class GameState : IGameEngineState<GameState>
         if (!AvailableMoves.Any(m => m.From == from && m.To == to && m.PromoteTo == promoteTo))
             throw new InvalidOperationException($"{from}-{to} is not a legal move right now.");
 
-        var hpBefore = inner.HpOf(mover);
         var wantsBonusTurn = pendingExtraTurn[mover];
 
         var move = inner.MakeMove(from, to, promoteTo, elapsed);
 
-        if (deepBreathActive[mover])
-        {
-            deepBreathActive[mover] = false;
-            if (inner.HpOf(mover) < hpBefore)
-                inner.AdjustHp(mover, 1);
-        }
-
+        rerollBlocked[mover] = false;
         activeEffects.RemoveAll(e => e.AffectedSide == mover);
 
         pendingExtraTurn[mover] = false;
@@ -164,7 +155,13 @@ public sealed class GameState : IGameEngineState<GameState>
         return move;
     }
 
-    public void SelectCardsForReroll(IReadOnlyList<CardRank> cards) => inner.SelectCardsForReroll(cards);
+    public void SelectCardsForReroll(IReadOnlyList<int> slots)
+    {
+        if (slots.Count > 0 && rerollBlocked[inner.SideToMove])
+            throw new InvalidOperationException("A Feint stops you from rerolling cards this turn.");
+
+        inner.SelectCardsForReroll(slots);
+    }
 
     public void Resign(Side side) => inner.Resign(side);
 
@@ -229,18 +226,20 @@ public sealed class GameState : IGameEngineState<GameState>
                 break;
             case SpellRank.SnapSwap:
             {
-                var card = target.HandCard ?? throw new InvalidOperationException("Snap Swap needs a hand card.");
-                inner.ReplaceHandCardNow(caster, card);
+                var slot = target.HandSlot ?? throw new InvalidOperationException("Snap Swap needs a hand card.");
+                inner.ReplaceHandCardNow(caster, slot);
                 break;
             }
             case SpellRank.Feint:
-                inner.ClearPendingReroll(opponent);
+                rerollBlocked[opponent] = true;
                 break;
             case SpellRank.Jam:
                 manaGainBlocked[opponent] = true;
                 break;
             case SpellRank.DeepBreath:
-                deepBreathActive[caster] = true;
+                if (!inner.FreeMove)
+                    throw new InvalidOperationException("Deep Breath only works on a turn that cost you a heart.");
+                inner.AdjustHp(caster, 1);
                 break;
             case SpellRank.Swap:
             {
@@ -294,7 +293,7 @@ public sealed class GameState : IGameEngineState<GameState>
                 var hand = inner.HandOf(opponent);
                 if (hand.Count == 0)
                     throw new InvalidOperationException("Opponent has no cards.");
-                inner.ReplaceHandCardNow(opponent, hand[random.Next(hand.Count)]);
+                inner.ReplaceHandCardNow(opponent, random.Next(hand.Count));
                 break;
             }
             case SpellRank.ExtraTurn:

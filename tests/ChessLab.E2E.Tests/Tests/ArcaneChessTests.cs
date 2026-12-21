@@ -38,16 +38,16 @@ public sealed class ArcaneChessTests(WebAppFixture app, PlaywrightFixture playwr
         var black = game[Side.Black];
 
         await Expect(white.HpWhite).ToHaveTextAsync("♥♥♥");
-        Assert.Equal(5, (await white.GetHandCardRanksAsync()).Count);
+        Assert.Equal(5, await white.HandCardCountAsync());
         Assert.Equal(3, (await white.GetSpellHandRanksAsync()).Count);
         Assert.Equal(3, (await black.GetSpellHandRanksAsync()).Count);
 
-        var (whiteFrom, whiteTo) = await ComputeOpeningMoveAsync(white, isWhite: true);
+        var (whiteFrom, whiteTo) = OpeningMove(isWhite: true);
         await white.MoveAsync(whiteFrom, whiteTo);
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(1);
 
         await black.WaitForTurnTextAsync("black");
-        var (blackFrom, blackTo) = await ComputeOpeningMoveAsync(black, isWhite: false);
+        var (blackFrom, blackTo) = OpeningMove(isWhite: false);
         await black.MoveAsync(blackFrom, blackTo);
 
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(2, new() { Timeout = 20000 });
@@ -94,7 +94,7 @@ public sealed class ArcaneChessTests(WebAppFixture app, PlaywrightFixture playwr
         await white.CastOneSquareSpellAsync(SpellRank.FreezeSquare, "d4");
         await Expect(white.ActiveEffects).ToContainTextAsync("d4");
 
-        var (whiteFrom, whiteTo) = await ComputeOpeningMoveAsync(white, isWhite: true);
+        var (whiteFrom, whiteTo) = OpeningMove(isWhite: true);
         await white.MoveAsync(whiteFrom, whiteTo);
 
         await black.WaitForTurnTextAsync("black");
@@ -114,36 +114,12 @@ public sealed class ArcaneChessTests(WebAppFixture app, PlaywrightFixture playwr
         var white = game[Side.White];
 
         Assert.Equal(0, await white.MoveHistory.Locator("li").CountAsync());
-        var (from, to) = await ComputeOpeningMoveAsync(white, isWhite: true);
+        var (from, to) = OpeningMove(isWhite: true);
         await white.MoveAsync(from, to);
 
         await Expect(white.MoveHistory.Locator("li")).ToHaveCountAsync(2, new() { Timeout = 30000 });
         await Expect(white.TurnStatus).ToContainTextAsync("white");
     }
 
-    private static async Task<(string From, string To)> ComputeOpeningMoveAsync(PageObjects.ArcaneChessGamePage page, bool isWhite)
-    {
-        var ranks = await page.GetHandCardRanksAsync();
-        var workable = ranks.First(r => r.ToPieceKind() is PieceKind.Pawn or PieceKind.Knight);
-        return OpeningMoveFor(workable, isWhite);
-    }
-
-    private static (string From, string To) OpeningMoveFor(CardRank card, bool isWhite)
-    {
-        var homeRank = isWhite ? "2" : "7";
-        var advancedRank = isWhite ? "4" : "5";
-        return card switch
-        {
-            CardRank.Two => ($"a{homeRank}", $"a{advancedRank}"),
-            CardRank.Three => ($"b{homeRank}", $"b{advancedRank}"),
-            CardRank.Four => ($"c{homeRank}", $"c{advancedRank}"),
-            CardRank.Five => ($"d{homeRank}", $"d{advancedRank}"),
-            CardRank.Six => ($"e{homeRank}", $"e{advancedRank}"),
-            CardRank.Seven => ($"f{homeRank}", $"f{advancedRank}"),
-            CardRank.Eight => ($"g{homeRank}", $"g{advancedRank}"),
-            CardRank.Nine => ($"h{homeRank}", $"h{advancedRank}"),
-            CardRank.Ten => isWhite ? ("b1", "c3") : ("b8", "c6"),
-            _ => throw new InvalidOperationException($"'{card}' can't have a legal move on the opening turn."),
-        };
-    }
+    private static (string From, string To) OpeningMove(bool isWhite) => isWhite ? ("e2", "e4") : ("e7", "e5");
 }
